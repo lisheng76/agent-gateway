@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Gateway · 控制台</title>
+<style>
+  :root{
+    --bg:#0d1117; --panel:#161b22; --panel2:#1c2128; --line:#30363d;
+    --txt:#e6edf3; --dim:#8b949e; --acc:#2f81f7; --ok:#3fb950;
+    --warn:#d29922; --err:#f85149; --tool:#a371f7;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;background:var(--bg);color:var(--txt);
+    font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    display:flex;flex-direction:column}
+  header{display:flex;align-items:center;gap:14px;padding:10px 16px;border-bottom:1px solid var(--line);
+    background:var(--panel);flex:0 0 auto;flex-wrap:wrap}
+  .brand{display:flex;align-items:center;gap:8px;font-weight:600;font-size:15px}
+  .logo{width:18px;height:18px;flex:0 0 auto}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--dim);flex:0 0 auto}
+  .dot.ok{background:var(--ok);box-shadow:0 0 0 3px rgba(63,185,80,.18)}
+  .dot.bad{background:var(--err);box-shadow:0 0 0 3px rgba(248,81,73,.18)}
+  .status{display:flex;align-items:center;gap:6px;color:var(--dim);font-size:12px}
+  .grow{flex:1 1 auto}
+  input,select,textarea,button{font:inherit;color:var(--txt);background:var(--panel2);
+    border:1px solid var(--line);border-radius:6px;padding:7px 9px;outline:none}
+  input:focus,select:focus,textarea:focus{border-color:var(--acc)}
+  textarea{width:100%;min-height:84px;resize:vertical;font-family:var(--mono);font-size:13px}
+  button{cursor:pointer;transition:background .12s,border-color .12s}
+  button:hover{background:#262c36}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  button.primary{background:#1f6feb;border-color:#1f6feb;color:#fff;font-weight:600}
+  button.primary:hover{background:#388bfd}
+  button.danger{color:var(--err);border-color:#5a2420}
+  button.danger:hover{background:#2d1a19}
+  button.ghost{background:transparent}
+  .tokwrap{display:flex;align-items:center;gap:6px}
+  .tokwrap input{width:180px}
+  main{flex:1 1 auto;display:grid;grid-template-columns:340px minmax(0,1fr);min-height:0}
+  .col{display:flex;flex-direction:column;min-height:0;min-width:0}
+  .left{border-right:1px solid var(--line);background:var(--panel)}
+  .pad{padding:12px 14px}
+  .sec-title{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);
+    padding:10px 14px 6px;font-weight:600}
+  label{display:block;font-size:12px;color:var(--dim);margin:8px 0 4px}
+  .row{display:flex;gap:8px}
+  .row>*{flex:1 1 auto;min-width:0}
+  #tasks{overflow-y:auto;flex:1 1 auto;min-height:0}
+  .task{padding:9px 14px;border-top:1px solid var(--line);cursor:pointer;display:flex;gap:9px;align-items:flex-start}
+  .task:hover{background:var(--panel2)}
+  .task.sel{background:#1f2937;box-shadow:inset 2px 0 0 var(--acc)}
+  .task .id{font-family:var(--mono);font-size:11px;color:var(--dim)}
+  .task .p{font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:200px}
+  .badge{flex:0 0 auto;font-size:10.5px;font-weight:700;letter-spacing:.02em;padding:2px 7px;
+    border-radius:999px;text-transform:uppercase;border:1px solid transparent}
+  .b-queued{color:var(--dim);border-color:var(--line)}
+  .b-running{color:var(--acc);background:rgba(47,129,247,.12);border-color:rgba(47,129,247,.4)}
+  .b-succeeded{color:var(--ok);background:rgba(63,185,80,.12);border-color:rgba(63,185,80,.4)}
+  .b-failed{color:var(--err);background:rgba(248,81,73,.12);border-color:rgba(248,81,73,.4)}
+  .b-canceled{color:var(--warn);background:rgba(210,153,34,.12);border-color:rgba(210,153,34,.4)}
+  .b-timeout{color:var(--warn);background:rgba(210,153,34,.12);border-color:rgba(210,153,34,.4)}
+  .right{min-width:0}
+  .head{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line);
+    background:var(--panel);flex:0 0 auto;min-height:46px;flex-wrap:wrap}
+  .head .mono{font-family:var(--mono);font-size:12px;color:var(--dim)}
+  #stream{flex:1 1 auto;overflow-y:auto;padding:14px;min-height:0}
+  .ev{margin:0 0 6px;white-space:pre-wrap;word-break:break-word}
+  .ev-text{font-family:var(--mono);font-size:13px}
+  .ev-log{font-family:var(--mono);font-size:12px;color:var(--dim);padding-left:10px;border-left:2px solid var(--line)}
+  .ev-tool{display:inline-flex;align-items:center;gap:6px;font-family:var(--mono);font-size:12px;
+    color:var(--tool);background:rgba(163,113,247,.1);border:1px solid rgba(163,113,247,.35);
+    border-radius:6px;padding:3px 8px}
+  .ev-result{font-family:var(--mono);font-size:13px;color:var(--ok);border-top:1px dashed var(--line);padding-top:8px}
+  .ev-error{font-family:var(--mono);font-size:13px;color:var(--err)}
+  .final{margin-top:12px;padding:10px 12px;border-radius:8px;border:1px solid var(--line);
+    background:var(--panel);font-size:12.5px}
+  .final.succeeded{border-color:rgba(63,185,80,.5)}
+  .final.failed,.final.timeout{border-color:rgba(248,81,73,.5)}
+  .empty{color:var(--dim);text-align:center;padding:48px 20px;font-size:13px}
+  .stats{display:flex;gap:12px;font-size:11.5px;color:var(--dim);flex-wrap:wrap}
+  .stats b{color:var(--txt);font-weight:600}
+  .hint{font-size:11.5px;color:var(--dim);margin-top:8px;line-height:1.5}
+  @media(max-width:820px){ main{grid-template-columns:1fr;grid-template-rows:minmax(0,45%) minmax(0,55%)}
+    .left{border-right:0;border-bottom:1px solid var(--line)} .tokwrap input{width:120px} }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg class="logo" viewBox="0 0 24 24" fill="none" stroke="#2f81f7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h16M4 17h10"/><circle cx="19" cy="17" r="2.2" fill="#2f81f7" stroke="none"/></svg>
+    Agent Gateway
+  </div>
+  <div class="status"><span id="dot" class="dot"></span><span id="conn">未连接</span></div>
+  <div class="grow"></div>
+  <div class="stats" id="stats"></div>
+  <div class="tokwrap">
+    <input id="token" type="password" placeholder="Bearer token" autocomplete="off" spellcheck="false">
+    <button id="saveToken" class="ghost">保存</button>
+  </div>
+</header>
+
+<main>
+  <section class="col left">
+    <div class="pad">
+      <label for="agent">智能体（agent）</label>
+      <select id="agent" style="width:100%"></select>
+      <label for="prompt">任务描述（prompt）</label>
+      <textarea id="prompt" placeholder="例如：找出配置文件里的 api key 并总结风险"></textarea>
+      <div class="row" style="margin-top:8px">
+        <div>
+          <label for="timeout">超时（秒）</label>
+          <input id="timeout" type="number" min="1" value="120" style="width:100%">
+        </div>
+        <div style="display:flex;align-items:flex-end">
+          <button id="submit" class="primary" style="width:100%">提交任务</button>
+        </div>
+      </div>
+      <div class="hint" id="hint">先填 token 并保存，再提交。token 只存在本机 localStorage。</div>
+    </div>
+    <div class="sec-title">任务列表</div>
+    <div id="tasks"><div class="empty">暂无任务</div></div>
+  </section>
+
+  <section class="col right">
+    <div class="head">
+      <span id="curId" class="mono">未选择任务</span>
+      <span id="curBadge"></span>
+      <div class="grow"></div>
+      <button id="cancel" class="danger" disabled>取消任务</button>
+      <button id="copy" class="ghost" disabled>复制输出</button>
+    </div>
+    <div id="stream"><div class="empty">提交一个任务，这里会实时显示 agent 的执行过程。</div></div>
+  </section>
+</main>
+
+<script>
+(function(){
+  'use strict';
+  var $ = function(id){ return document.getElementById(id); };
+  var token = localStorage.getItem('gw_token') || '';
+  var current = null;      // 当前查看的 task id
+  var es = null;           // EventSource
+  var seen = 0;            // 已渲染的事件序号（避免重放重复）
+
+  $('token').value = token;
+
+  /* ---------- 工具 ---------- */
+  function api(path, opts){
+    opts = opts || {};
+    var h = opts.headers || {};
+    if (token) h['Authorization'] = 'Bearer ' + token;
+    if (opts.body) h['Content-Type'] = 'application/json';
+    opts.headers = h;
+    return fetch(path, opts).then(function(r){
+      return r.text().then(function(t){
+        var data = null;
+        try { data = t ? JSON.parse(t) : null; } catch(e) { data = { raw: t }; }
+        if (!r.ok) { var msg = (data && data.error) || ('HTTP ' + r.status); throw new Error(msg); }
+        return data;
+      });
+    });
+  }
+  function el(tag, cls, text){
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined && text !== null) n.textContent = text;
+    return n;
+  }
+  function setConn(ok, label){
+    $('dot').className = 'dot ' + (ok ? 'ok' : 'bad');
+    $('conn').textContent = label;
+  }
+  function badge(status){
+    var cls = 'badge b-' + (status || 'queued');
+    return el('span', cls, status || 'queued');
+  }
+
+  /* ---------- 顶部状态 ---------- */
+  function refreshHealth(){
+    if (!token){ setConn(false, '未设置 token'); return Promise.resolve(); }
+    return api('/healthz').then(function(h){
+      setConn(true, '已连接 · ' + (h.agents || []).length + ' 个 agent');
+      fillAgents(h.agents || []);
+    }).catch(function(err){
+      var msg = (err && err.message) || '';
+      setConn(false, /unauthorized/i.test(msg) ? 'token 无效，请重新填写' : '网关不可用');
+    });
+  }
+  function fillAgents(list){
+    var sel = $('agent'), prev = sel.value;
+    sel.textContent = '';
+    if (!list.length){ sel.appendChild(el('option', null, '（无可用 agent）')); return; }
+    list.forEach(function(a){
+      var o = el('option', null, a); o.value = a; sel.appendChild(o);
+    });
+    if (list.indexOf(prev) >= 0) sel.value = prev;
+  }
+  function refreshStats(){
+    if (!token) return Promise.resolve();
+    return api('/v1/stats').then(function(s){
+      var box = $('stats'); box.textContent = '';
+      [['运行中', s.in_flight + '/' + s.max_concurrent], ['总数', s.total],
+       ['成功', s.succeeded], ['失败', s.failed], ['取消', s.canceled], ['超时', s.timeout]]
+      .forEach(function(pair){
+        var w = el('span', null, pair[0] + ' ');
+        w.appendChild(el('b', null, String(pair[1])));
+        box.appendChild(w);
+      });
+    }).catch(function(){});
+  }
+  function refreshTasks(){
+    if (!token) return Promise.resolve();
+    return api('/v1/tasks').then(function(d){
+      var list = d.tasks || [];
+      var box = $('tasks');
+      if (!list.length){ box.textContent = ''; box.appendChild(el('div','empty','暂无任务')); return; }
+      box.textContent = '';
+      list.forEach(function(t){
+        var row = el('div', 'task' + (t.id === current ? ' sel' : ''));
+        row.appendChild(badge(t.status));
+        var mid = el('div');
+        mid.style.minWidth = '0';
+        mid.appendChild(el('div', 'p', t.prompt));
+        mid.appendChild(el('div', 'id', t.id + ' · ' + t.agent));
+        row.appendChild(mid);
+        row.onclick = function(){ open(t.id); };
+        box.appendChild(row);
+      });
+    }).catch(function(){});
+  }
+
+  /* ---------- 事件渲染 ---------- */
+  function renderEvent(ev){
+    var s = $('stream');
+    if (ev.seq !== undefined && ev.seq < seen) return; // 重放去重
+    if (ev.seq !== undefined) seen = ev.seq + 1;
+    var node;
+    if (ev.type === 'text'){ node = el('div', 'ev ev-text', ev.text); }
+    else if (ev.type === 'log'){ node = el('div', 'ev ev-log', ev.text); }
+    else if (ev.type === 'tool'){
+      node = el('div', 'ev');
+      node.appendChild(el('span', 'ev-tool', '⚙ ' + (ev.tool || 'tool')));
+    }
+    else if (ev.type === 'result'){ node = el('div', 'ev ev-result', ev.text || ev.summary || '完成'); }
+    else if (ev.type === 'error'){ node = el('div', 'ev ev-error', ev.error || 'error'); }
+    else { node = el('div', 'ev ev-log', JSON.stringify(ev)); }
+    s.appendChild(node);
+    s.scrollTop = s.scrollHeight;
+  }
+  function clearStream(msg){
+    var s = $('stream'); s.textContent = '';
+    if (msg) s.appendChild(el('div', 'empty', msg));
+    seen = 0;
+  }
+  function showFinal(task){
+    var s = $('stream');
+    var box = el('div', 'final ' + task.status);
+    box.appendChild(el('div', null, '任务 ' + task.id + ' 结束：' + task.status +
+      (task.error ? '（' + task.error + '）' : '') + ' · 事件 ' + (task.event_count || 0) + ' 条'));
+    if (task.output){
+      var pre = el('div', 'ev-text', task.output);
+      pre.style.marginTop = '6px'; pre.style.maxHeight = '240px'; pre.style.overflow = 'auto';
+      box.appendChild(pre);
+    }
+    s.appendChild(box);
+    s.scrollTop = s.scrollHeight;
+    setBadge(task.status);
+    $('cancel').disabled = true;
+  }
+  function setBadge(status){
+    var b = $('curBadge'); b.textContent = '';
+    if (status) b.appendChild(badge(status));
+  }
+
+  /* ---------- 打开 / 订阅任务 ---------- */
+  function open(id){
+    current = id;
+    clearStream('连接中…');
+    $('curId').textContent = id;
+    setBadge('queued');
+    $('cancel').disabled = false;
+    $('copy').disabled = true;
+    refreshTasks();
+
+    if (es){ es.close(); es = null; }
+    es = new EventSource('/v1/tasks/' + encodeURIComponent(id) + '/stream?token=' + encodeURIComponent(token));
+    es.onmessage = function(e){
+      var ev; try { ev = JSON.parse(e.data); } catch(err){ return; }
+      if (seen === 0 && ev.seq === 0) $('stream').textContent = '';
+      renderEvent(ev);
+      if (ev.type === 'result' || ev.type === 'error'){ /* 等 final */ }
+    };
+    es.addEventListener('final', function(e){
+      var t = JSON.parse(e.data).task;
+      $('copy').disabled = !t.output;
+      showFinal(t);
+      refreshStats(); refreshTasks();
+    });
+    es.addEventListener('end', function(){ if (es){ es.close(); es = null; } });
+    es.onerror = function(){
+      if (es){ es.close(); es = null; }
+      api('/v1/tasks/' + encodeURIComponent(id)).then(function(t){
+        if (t.status === 'running' || t.status === 'queued'){
+          clearStream('流已断开，任务仍在运行，正在重连…');
+          setTimeout(function(){ if (current === id) open(id); }, 1500);
+        } else {
+          setBadge(t.status);
+          $('cancel').disabled = true;
+        }
+      }).catch(function(err){
+        clearStream('加载失败：' + err.message);
+      });
+    };
+  }
+
+  /* ---------- 提交 ---------- */
+  function submit(){
+    var prompt = $('prompt').value.trim();
+    if (!prompt){ $('prompt').focus(); $('hint').textContent = '请先填写任务描述。'; return; }
+    var body = {
+      agent: $('agent').value,
+      prompt: prompt,
+      timeout_seconds: parseInt($('timeout').value, 10) || 120
+    };
+    $('submit').disabled = true;
+    $('hint').textContent = '提交中…';
+    api('/v1/tasks', { method: 'POST', body: JSON.stringify(body) }).then(function(task){
+      $('hint').textContent = '已提交 ' + task.id + '，正在流式接收执行过程。';
+      $('submit').disabled = false;
+      refreshTasks(); refreshStats();
+      open(task.id);
+    }).catch(function(err){
+      $('submit').disabled = false;
+      $('hint').textContent = '提交失败：' + err.message;
+    });
+  }
+
+  /* ---------- 绑定 ---------- */
+  $('submit').onclick = submit;
+  $('prompt').addEventListener('keydown', function(e){
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') submit();
+  });
+  $('saveToken').onclick = function(){
+    token = $('token').value.trim();
+    localStorage.setItem('gw_token', token);
+    $('hint').textContent = token ? 'token 已保存到本机 localStorage。' : '已清空 token。';
+    refreshHealth().then(refreshStats);
+  };
+  $('cancel').onclick = function(){
+    if (!current) return;
+    $('cancel').disabled = true;
+    api('/v1/tasks/' + encodeURIComponent(current) + '/cancel', { method: 'POST' })
+      .then(function(){ $('hint').textContent = '已请求取消。'; })
+      .catch(function(err){ $('hint').textContent = '取消失败：' + err.message; });
+  };
+  $('copy').onclick = function(){
+    var s = $('stream');
+    var last = s.querySelector('.final');
+    if (!last){ return; }
+    var text = last.innerText || '';
+    if (navigator.clipboard) navigator.clipboard.writeText(text);
+    $('copy').textContent = '已复制';
+    setTimeout(function(){ $('copy').textContent = '复制输出'; }, 1200);
+  };
+
+  /* ---------- 启动 ---------- */
+  refreshHealth().then(function(){ refreshStats(); refreshTasks(); });
+  setInterval(function(){ if (token) { refreshStats(); refreshTasks(); } }, 5000);
+  // 首次访问且没有 token：直接聚焦输入框
+  if (!token) setTimeout(function(){ $('token').focus(); }, 100);
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,38 @@
+{
+  "listen": "0.0.0.0:8080",
+  "auth_token": "",
+  "workspace_root": "./workspaces",
+  "max_concurrent": 4,
+  "task_timeout_seconds": 120,
+  "max_output_bytes": 1048576,
+  "allowed_agents": [
+    "echo",
+    "fake-agent",
+    "fakeagent",
+    "claude",
+    "codex",
+    "gemini",
+    "slow-agent",
+    "argv-agent",
+    "tty-agent",
+    "multi-agent",
+    "token-stream-agent"
+  ],
+  "allowed_paths": [
+    "README.md"
+  ],
+  "allowed_commands": [
+    "ls",
+    "cat",
+    "pwd",
+    "git",
+    "go"
+  ],
+  "redact_patterns": [
+    "(?i)(api[_-]?key|token|secret)\\s*[:=]\\s*\\S+",
+    "ghp_[A-Za-z0-9]{20,}",
+    "github_pat_[A-Za-z0-9_]{20,}",
+    "AKIA[0-9A-Z]{16}"
+  ],
+  "agents_file": "./workspaces/agents.json"
+}

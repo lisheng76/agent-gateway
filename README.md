@@ -1,0 +1,259 @@
+# agent-gateway — 智能体 CLI 即服务（CLI-as-a-Service）网关
+
+把 `claude` / `codex` / `gemini` / `aider` 这类智能体 CLI 包装成 **HTTP + SSE 服务**：
+客户端（前端、Slack bot、定时任务、其他 agent）提交一个任务，网关负责拉起子进程、
+流式回传执行过程、超时与取消、并发配额、审计落盘。
+
+- 几乎零依赖：仅 `github.com/creack/pty`（PTY 支持），`go build` 产出单二进制
+- **内置 Web 控制台**：单文件 HTML，`go:embed` 进二进制，无任何 CDN/字体/图片依赖
+- 一个进程同时服务多个 agent CLI（适配器在 `agents.json` 里声明式配置）
+- 事件统一成 5 种：`log` / `text` / `tool` / `result` / `error`，屏蔽上游 CLI 的协议差异
+
+---
+
+## 1. 快速开始
+
+```bash
+cd agent-gateway
+go build -o bin/gateway ./cmd/gateway
+
+# 本地联调用假 agent（模仿 Claude Code 的 stream-json 输出）
+cp scripts/fake-agent /usr/local/bin/fake-agent && chmod +x /usr/local/bin/fake-agent
+
+GATEWAY_TOKEN=devtoken ./bin/gateway -config config.example.json
+# 日志：agent-gateway listening on 0.0.0.0:8080 | agents=[echo fakeagent slow]
+```
+
+跑测试（含 `-race`）：
+
+```bash
+go test -race ./...
+```
+
+## 2. Web 控制台
+
+启动后浏览器打开 **http://localhost:8080/** 即可（页面本身公开，数据接口仍需 token）：
+
+![控制台](docs/ui-screenshot.png)
+
+要点：
+
+- 首次打开页面在右上角填 token → 保存（存 `localStorage`，之后自动带上）
+- 左栏选 agent、写 prompt、设超时 → 提交后**实时流式**看到 `log / text / tool / result / error`
+- 任务列表每 5s 刷新；点任意历史任务可回放它的完整事件流
+- 右栏「取消任务」会杀掉子进程组；「复制输出」拷贝最终结果
+- SSE 断线自动重连（先回放历史再续增量），并有 15s 心跳保活
+- 零外部依赖：HTML/CSS/JS 全内联、无外链，离线/内网/沙箱 iframe 里都能完整渲染
+
+> 页面本身不校验 token（否则浏览器根本打不开控制台），所有 `/v1/*` 数据接口依然强制 `Authorization: Bearer`。
+
+## 3. API
+
+所有接口除 `/healthz` 外都需要 `Authorization: Bearer <token>`；SSE（浏览器 `EventSource` 无法设 header）可用 `?token=`。
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/healthz` | 存活检查，返回已注册 agent |
+| GET | `/v1/agents` | 可用 agent 列表 |
+| GET | `/v1/stats` | 运行指标（总数 / 成功 / 失败 / 取消 / 超时 / 当前并发） |
+| POST | `/v1/tasks` | 异步提交任务 → `202` + task 对象（含 `Location`） |
+| POST | `/v1/tasks/sync` | 同步提交并等终态，直接返回最终结果（适合脚本/一次性问答） |
+| GET | `/v1/tasks` | 本次进程内的任务列表 |
+| GET | `/v1/tasks/{id}` | 任务详情（状态、输出、退出码、错误） |
+| GET | `/v1/tasks/{id}/events` | 事件数组（JSON） |
+| GET | `/v1/tasks/{id}/stream` | **SSE 事件流**：先回放历史，再推增量，终态后发 `final` + `end` 并关闭 |
+| POST | `/v1/tasks/{id}/cancel` | 取消（杀掉整个子进程组） |
+
+### 提交任务
+
+```bash
+curl -s -X POST localhost:8080/v1/tasks \
+  -H 'Authorization: Bearer devtoken' -H 'Content-Type: application/json' \
+  -d '{"agent":"fakeagent","prompt":"找出配置文件里的 api key","timeout_seconds":60}'
+```
+
+```json
+{
+  "id": "task_47acd87abd8f94c5",
+  "agent": "fakeagent",
+  "session_id": "sess_6a878f801988434d",
+  "status": "queued",
+  "workdir": "/.../workspaces/sessions/sess_6a878f801988434d",
+  "created_at": "2026-12-18T12:11:29Z"
+}
+```
+
+### 流式消费（SSE）
+
+```bash
+curl -N "localhost:8080/v1/tasks/task_47acd87abd8f94c5/stream?token=devtoken"
+```
+
+```
+data: {"seq":0,"type":"log","text":"{\"type\":\"system\",\"subtype\":\"init\"...}"}
+data: {"seq":1,"type":"text","text":"I will read the file."}
+data: {"seq":2,"type":"tool","tool":"Read"}
+data: {"seq":3,"type":"text","text":"Found fake [REDACTED] in config"}
+data: {"seq":4,"type":"result","text":"done: summary of the task","summary":"success"}
+event: final
+data: {"task":{"status":"succeeded",...}}
+event: end
+data: {}
+```
+
+前缀 `:` 的行是每 15s 的 SSE 心跳注释。
+
+### 前端接入
+
+```js
+const task = await fetch('/v1/tasks', {method:'POST', headers:{'Content-Type':'application/json','Authorization':'Bearer devtoken'},
+  body: JSON.stringify({agent:'fakeagent', prompt:'hello'})}).then(r=>r.json())
+
+const es = new EventSource(`/v1/tasks/${task.id}/stream?token=devtoken`)
+es.onmessage = e => { const ev = JSON.parse(e.data); if (ev.type==='text') append(ev.text) }
+es.addEventListener('final', e => { console.log('done', JSON.parse(e.data).task.status); es.close() })
+```
+
+### 多轮会话
+
+同一 `session_id` 连续提交就是多轮对话：第 1 轮用 `args`，第 2 轮起用 `continue_args`
+（若适配器配了的话），工作目录也复用 `<workspace_root>/sessions/<session_id>`。
+
+```bash
+for msg in 第一句 第二句 第三句; do
+  curl -s -X POST localhost:8080/v1/tasks/sync -H 'Authorization: Bearer devtoken' \
+    -H 'Content-Type: application/json' \
+    -d "{\"agent\":\"claude\",\"prompt\":\"$msg\",\"session_id\":\"sess_chat\"}"
+done
+```
+
+实测（`multi` 测试 agent）：`turns=1 → turns=2 → turns=3`，历史逐轮累积。
+
+### 同步调用
+
+```bash
+curl -s -X POST localhost:8080/v1/tasks/sync -H 'Authorization: Bearer devtoken' \
+  -H 'Content-Type: application/json' -d '{"agent":"fakeagent","prompt":"hi"}' | jq -r .output
+```
+
+## 4. 适配器：怎么接一个新 CLI
+
+编辑 `workspaces/agents.json`：
+
+```json
+[
+  {
+    "name": "claude",
+    "command": "claude",
+    "args": ["-p", "--output-format", "stream-json", "--verbose"],
+    "prompt_via": "stdin",
+    "input_format": "stream-json",
+    "env": [],
+    "timeout_seconds": 600
+  },
+  {
+    "name": "mycli",
+    "command": "mycli",
+    "args": ["--task", "{{prompt}}"],
+    "prompt_via": "arg",
+    "input_format": "text",
+    "env": ["MYCLI_HOME=/opt/mycli"],
+    "timeout_seconds": 120
+  }
+]
+```
+
+| 字段 | 含义 |
+|---|---|
+| `command` | 裸可执行名（不允许路径，防注入）；必须在 `allowed_agents` 白名单里 |
+| `args` | 参数数组；支持 `{{prompt}}` / `{{session_id}}` / `{{task_id}}` 占位符 |
+| `prompt_via` | `stdin`（默认）或 `arg` |
+| `input_format` | `text`（每行 → `text` 事件）或 `stream-json`（解析 NDJSON，见下） |
+| `pty` | `true` 时用伪终端执行，兼容必须 TTY 的 CLI |
+| `continue_args` | 多轮续接时的参数模板，支持 `{{session_id}}` / `{{prompt}}` / `{{task_id}}` |
+| `env` | 追加给子进程的环境变量 |
+
+`stream-json` 解析器已兼容 Claude Code / Codex 风格：
+
+- `{"type":"assistant","message":{"content":[{"type":"text",...}]}}` → `text`
+- `content: [{"type":"tool_use","name":"Read"}]` → `tool`（工具名）
+- `{"type":"result","subtype":"success",...}` → `result`（最终答案）
+
+**扩展点**：需要完全自定义协议时，实现 `adapter.Adapter` 接口（`Name()` / `Run()`），
+在 `adapter.Build` 里 `reg.Register(...)` 即可；用 `adapter.Emit(ctx, ev)` 推事件。
+
+### 4.1 能力矩阵：什么类型的 CLI 能接
+
+| CLI 特征 | 支持 | 怎么配 / 限制 |
+|---|---|---|
+| 单个可执行文件，stdin 读 prompt（`claude -p`、`codex exec`、`gemini -p`、`aider --message`） | ✅ | `prompt_via: "stdin"` |
+| prompt 只能走命令行参数（`mycli --task "..."`） | ✅ | `prompt_via: "arg"`，或 `args` 里写 `{{prompt}}`。**不经 shell**，实测验过含 `$(whoami)`、`;`、引号、换行的 prompt 都原样作为**单个** argv 传入 |
+| 输出纯文本 / 逐行日志 | ✅ | `input_format: "text"` |
+| 输出 NDJSON 事件流（Claude Code、Codex CLI、Gemini CLI） | ✅ | `input_format: "stream-json"`，已适配 `assistant.message.content`、`result`、Codex 的 `item.completed`；解析不了的行按文本兜底 |
+| 逐 token 吐字、长时间不换行 | ✅ | 按字节块读取而非按行；实测事件在 0.03s / 0.51s / 1.11s / 1.71s 陆续到达 |
+| 需要 TTY / `isatty` / 读 `/dev/tty` | ✅ | `pty: true`（伪终端执行，自动清理 ANSI 转义）。代价：stderr 合并进 stdout |
+| 多轮会话，需要 `--resume <id>` / `-c` 续上文 | ✅ | 配 `continue_args: ["--resume", "{{session_id}}", "-p", "{{prompt}}"]`；同一 `session_id` 第 2 次起自动走续接。占位符还有 `{{task_id}}` |
+| 只要有进程级隔离就够的 CLI | ✅ | 独立进程组 + 超时杀组（实测**孙进程也会被收掉**） |
+| 只能在**容器/远程**里跑的 CLI | ⚠️ | 目前是本地子进程。要 `docker run` / 远程 SSH 得自己实现 `adapter.Adapter`，见下 |
+| 需要**交互式多步**（先问一个问题，再根据回答继续） | ❌ | 网关是「一次提交一个 prompt → 等终态」的单向模型。`pty: true` 能让它跑起来，但没有把 stdin 再喂回去的通道（没有交互式 `/v1/tasks/{id}/input`） |
+| 需要**浏览器 OAuth 登录**的 CLI | ❌ | 无头环境拿不到浏览器；只能靠 CLI 自己的 API key / token，经 `agents.json` 的 `env` 注入 |
+| 需要图形界面 / GUI 自动化 | ❌ | 不在这个网关的范围内 |
+| 流式**二进制**或带内联图片的输出 | ⚠️ | 事件模型是 UTF-8 文本；二进制会乱码。图片产出走 workspace 文件更合适 |
+
+**扩展点**：不在上表里的 CLI（远程、容器、特殊协议），实现 `adapter.Adapter` 接口
+（`Name()` / `Run()` 两个方法）然后在 `adapter.Build` 里 `reg.Register(...)` 即可；
+多轮续接再额外实现 `Continuable`（`Continue(ctx, req)`）。用 `adapter.Emit(ctx, ev)` 推事件。
+
+## 5. 沙箱与安全（重点）
+
+这是「CLI 即服务」能不能上生产的分水岭。当前实现做了这些：
+
+| 风险 | 处理 |
+|---|---|
+| 进程逃逸 / 孤儿 agent | `SysProcAttr{Setpgid:true}` 独立进程组；超时/取消 `kill(-pgid, SIGKILL)`，实测无残留 |
+| 凭证泄漏 | 子进程环境变量**白名单**（PATH/HOME/USER/LANG/TZ/TERM/TMPDIR/SHELL），宿主机 `AWS_*` / `*_API_KEY` 不传入；agent 自己的 key 通过 `agents.json` 的 `env` 显式注入 |
+| 输出泄漏密钥 | `redact_patterns` 正则脱敏（落盘与 SSE 都走同一份脱敏后文本） |
+| 目录穿越 | 会话目录 `<workspace_root>/sessions/<session_id>`，创建后校验前缀，`workdir escapes workspace root` 直接拒绝 |
+| 任意命令执行 | `allowed_agents` 白名单 + `command` 只能是裸名；`allowed_commands` 可作为 agent 内工具的二次约束 |
+| 资源打爆 | 并发配额 `max_concurrent`（满则排队）、任务超时、`max_output_bytes` 截断、prompt 大小限制 100KB、历史回放上限 2000 条 |
+| 未鉴权访问 | Bearer token 常量时间比较；`/healthz` 除外 |
+
+> **生产上还不够的两件事**：① **操作系统级隔离**——建议把每个任务的子进程放进容器/`bwrap`/nsjail（只读根、独立 netns、内存与 CPU 上限），当前实现是进程级隔离而不是沙箱级；② **网络与文件写权限**——agent 一旦运行就拥有该会话目录的读写权，若允许多租户必须用容器或 cgroups + seccomp 兜底。
+
+## 6. 可靠性设计
+
+| 场景 | 机制 |
+|---|---|
+| 网关重启 | 任务快照 `workspaces/_tasks/<id>/task.json` + 事件流 `events.ndjson` 落盘；启动时 `Recover()` 把上次 `running/queued` 的孤儿任务标记为 `failed` |
+| 慢客户端 / SSE 断线 | 事件扇出为非阻塞发送（缓冲满则丢弃增量），不会拖慢 agent；重连时 `Subscribe` 先回放历史 |
+| 并发取消 / 终态竞争 | 所有对订阅 channel 的 send 与 close 都在 `taskState.mu` 内，close 用 `closed map` 保证只关一次（曾出现 `close of closed channel` panic，已由 `TestConcurrentSubscribeClose` 回归覆盖） |
+| 多轮会话被并发打断 | 同一 `session_id` 建议串行提交；网关不保证同 session 的并发顺序 |
+| 排队超时 | 排队期间与执行期间共用同一个 `context.WithTimeout`，排队超时也判 `timeout` |
+| 停止服务 | `SIGINT/SIGTERM` → `http.Server.Shutdown`（不设 `WriteTimeout`，否则 SSE 会被切断） |
+
+内存态（`tasks map`）目前不淘汰，长时间运行需要加 LRU 或把任务表换成 Redis/Postgres；`Store` 与 `EventLog` 的接口很小，替换成本低。
+
+## 7. 目录结构
+
+```
+cmd/gateway/main.go            入口：装配 + 优雅退出
+internal/config/config.go      配置 + agents.json（适配器声明）
+internal/adapter/adapter.go    Adapter 接口、Registry、事件类型
+internal/adapter/codex.go      ExecAdapter（进程组/PTY/字节流/NDJSON 解析）+ EchoAdapter
+internal/adapter/continue.go   Continuable：多轮会话续接
+internal/core/task.go          Task、Status、Store（落盘 + Recover）
+internal/core/manager.go       并发配额、超时、取消、事件扇出、指标
+internal/api/server.go         HTTP + SSE 路由与鉴权
+internal/api/static.go         go:embed 内置控制台
+internal/api/static/index.html 控制台页面（单文件，无外部依赖）
+scripts/fake-agent             假 agent（联调用）
+```
+
+## 8. 下一步可做的
+
+1. **容器化执行**：`docker run --rm --network none --memory 512m -v <session>:/work -w /work <image> <cli>`
+2. **多租户**：token → 租户/配额/允许的 agent 集合（`allowed_agents` 按租户下发）
+3. **持久化换后端**：`Store` 接口化，任务/事件写 Redis Stream，SSE 走 `XREAD BLOCK`
+4. **成本与审计**：解析 `stream-json` 里的 usage 字段，按任务记 token / 费用；审计日志记录 who/what/when
+5. **Webhook 回调**：任务终态 POST 到 `callback_url`，替代长连接轮询
+6. **可观测**：`/metrics` Prometheus 指标（任务数、耗时直方图、活跃订阅数）

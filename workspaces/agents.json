@@ -1,0 +1,97 @@
+[
+  {
+    "name": "echo",
+    "command": "echo",
+    "args": [],
+    "prompt_via": "stdin",
+    "input_format": "text",
+    "env": [],
+    "timeout_seconds": 30
+  },
+  {
+    "name": "fakeagent",
+    "command": "fake-agent",
+    "args": [
+      "--output-format",
+      "stream-json"
+    ],
+    "prompt_via": "stdin",
+    "input_format": "stream-json",
+    "env": [
+      "FAKE_AGENT_MODE=stream"
+    ],
+    "timeout_seconds": 60
+  },
+  {
+    "name": "claude",
+    "command": "claude",
+    "args": [
+      "-p",
+      "--output-format",
+      "stream-json",
+      "--verbose"
+    ],
+    "prompt_via": "stdin",
+    "input_format": "stream-json",
+    "env": [],
+    "timeout_seconds": 600
+  },
+  {
+    "name": "slow",
+    "command": "slow-agent",
+    "args": [],
+    "prompt_via": "stdin",
+    "input_format": "text",
+    "env": [],
+    "timeout_seconds": 30
+  },
+  {
+    "name": "argv",
+    "command": "argv-agent",
+    "args": [
+      "--task",
+      "{{prompt}}"
+    ],
+    "prompt_via": "arg",
+    "input_format": "text",
+    "env": [],
+    "timeout_seconds": 20
+  },
+  {
+    "name": "tty",
+    "command": "tty-agent",
+    "args": [],
+    "prompt_via": "stdin",
+    "input_format": "text",
+    "env": [],
+    "timeout_seconds": 20,
+    "pty": true
+  },
+  {
+    "name": "multi",
+    "command": "multi-agent",
+    "args": [
+      "--session",
+      "{{session_id}}"
+    ],
+    "prompt_via": "stdin",
+    "input_format": "text",
+    "env": [],
+    "timeout_seconds": 20,
+    "continue_args": [
+      "--session",
+      "{{session_id}}",
+      "--turn2",
+      "{{prompt}}"
+    ]
+  },
+  {
+    "name": "tokenstream",
+    "command": "token-stream-agent",
+    "args": [],
+    "prompt_via": "stdin",
+    "input_format": "text",
+    "env": [],
+    "timeout_seconds": 20
+  }
+]

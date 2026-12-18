@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# 假的智能体 CLI，用于本地联调：模仿 Claude Code 的 stream-json 输出协议。
+# 用法： 网关通过 stdin 喂 prompt；这里逐行输出 NDJSON 事件。
+set -euo pipefail
+prompt="$(cat)"
+echo '{"type":"system","subtype":"init","session_id":"fake"}'
+sleep 0.2
+echo "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"I will read the file. (prompt: ${prompt//\"/})\"}]}}"
+sleep 0.2
+echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Read","input":{"file":"README.md"}}]}}'
+sleep 0.3
+echo "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Found fake api_key=sk-demo-1234567890 in config\\n\"}]}}"
+sleep 0.2
+echo '{"type":"result","subtype":"success","result":"done: summary of the task"}'
