@@ -1,14 +1,5 @@
 [
   {
-    "name": "echo",
-    "command": "echo",
-    "args": [],
-    "prompt_via": "stdin",
-    "input_format": "text",
-    "env": [],
-    "timeout_seconds": 30
-  },
-  {
     "name": "fakeagent",
     "command": "fake-agent",
     "args": [

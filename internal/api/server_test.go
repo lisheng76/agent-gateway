@@ -165,3 +165,24 @@ func TestUIHasNoExternalDeps(t *testing.T) {
 		}
 	}
 }
+
+// newTestServerFromConfig 用给定配置构造服务（供 admin_test 复用）。
+func newTestServerFromConfig(t *testing.T, cfg config.Config) (*Server, *core.Manager) {
+	t.Helper()
+	reg := adapter.NewRegistry()
+	reg.Register(&adapter.EchoAdapter{})
+	if specs, err := config.LoadAgents(cfg.AgentsFile); err == nil {
+		for _, sp := range specs {
+			if sp.Name == "echo" {
+				continue
+			}
+			reg.Register(adapter.NewExecAdapter(sp))
+		}
+	}
+	store, err := core.NewStore(filepath.Join(cfg.WorkspaceRoot, "_tasks"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr := core.NewManager(cfg, reg, store)
+	return New(cfg, mgr, reg), mgr
+}

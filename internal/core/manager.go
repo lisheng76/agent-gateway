@@ -36,6 +36,7 @@ const maxReplayEvents = 2000
 //   - 对订阅 channel 的所有 send 与 close 都必须持有 st.mu，且 send 一律非阻塞
 //     （select/default）。这样不可能出现「向已关闭 channel 发送」或阻塞 agent 的慢消费者。
 type Manager struct {
+	cfgMu    sync.RWMutex
 	cfg      config.Config
 	registry *adapter.Registry
 	store    *Store
@@ -44,7 +45,7 @@ type Manager struct {
 
 	mu       sync.RWMutex
 	tasks    map[string]*taskState
-	sem      chan struct{}  // 并发配额；满了就排队
+	lim      *limiter       // 并发配额；满了就排队（可运行时调整）
 	sessions map[string]int // session_id -> 已完成轮数（用于多轮续接判断）
 	sessMu   sync.Mutex
 
@@ -76,7 +77,7 @@ func NewManager(cfg config.Config, reg *adapter.Registry, store *Store) *Manager
 		events:    &EventLog{},
 		tasks:     map[string]*taskState{},
 		sessions:  map[string]int{},
-		sem:       make(chan struct{}, cfg.MaxConcurrent),
+		lim:       newLimiter(cfg.MaxConcurrent),
 		startedAt: time.Now().UTC(),
 	}
 	for _, p := range cfg.RedactPatterns {
@@ -121,10 +122,11 @@ func (m *Manager) Submit(req SubmitRequest) (*Task, error) {
 	}
 	task.Workdir = workdir
 
-	timeout := m.cfg.DefaultTimeout
+	cfgNow := m.currentConfig()
+	timeout := cfgNow.DefaultTimeout
 	if timeout <= 0 {
-		if m.cfg.TimeoutSeconds > 0 {
-			timeout = time.Duration(m.cfg.TimeoutSeconds) * time.Second
+		if cfgNow.TimeoutSeconds > 0 {
+			timeout = time.Duration(cfgNow.TimeoutSeconds) * time.Second
 		} else {
 			timeout = 10 * time.Minute
 		}
@@ -163,14 +165,12 @@ func (m *Manager) run(ctx context.Context, st *taskState, ag adapter.Adapter, re
 	defer st.cancel()
 
 	var runStarted time.Time
-	// 并发配额：满则在此排队（受同一个 ctx 超时约束）
-	select {
-	case m.sem <- struct{}{}:
-		defer func() { <-m.sem }()
-	case <-ctx.Done():
+	// 并发配额：满则在此排队（受同一个 ctx 超时约束，排队超时也判 timeout）
+	if err := m.lim.acquire(ctx); err != nil {
 		m.finish(st, StatusTimeout, -1, "timed out while queued", time.Time{})
 		return
 	}
+	defer m.lim.release()
 
 	now := time.Now().UTC()
 	st.update(func(t *Task) {
@@ -208,7 +208,7 @@ func (m *Manager) run(ctx context.Context, st *taskState, ag adapter.Adapter, re
 	}
 	m.countTurn(st.task.SessionID)
 	if res != nil {
-		out := m.redactText(truncate(res.Output, m.cfg.MaxOutputBytes))
+		out := m.redactText(truncate(res.Output, m.currentConfig().MaxOutputBytes))
 		st.update(func(t *Task) {
 			t.Output = out
 			t.ExitCode = res.ExitCode
@@ -275,8 +275,10 @@ func (m *Manager) finish(st *taskState, status Status, exitCode int, errMsg stri
 // publish 把事件广播给所有订阅者并落盘。全程持锁 + 非阻塞发送，慢消费者不会拖慢 agent。
 func (m *Manager) publish(st *taskState, ev adapter.Event) {
 	st.mu.Lock()
-	if ev.Type == adapter.EventResult && ev.Text != "" {
-		st.task.Response = ev.Text // stream-json 的最终结果，最贴近「回话内容」
+	// 只认「协议级」的 result 事件（stream-json 的 result 会带 summary=subtype）。
+	// 适配器自己合成的 result（如 "exit 0, 91 bytes"）只是状态，不能当回话内容。
+	if ev.Type == adapter.EventResult && ev.Summary != "" && ev.Text != "" {
+		st.task.Response = ev.Text
 	}
 	ev.Seq = len(st.history)
 	st.history = append(st.history, ev)
@@ -466,19 +468,22 @@ type Stats struct {
 	Canceled  int64     `json:"canceled"`
 	Timeout   int64     `json:"timeout"`
 	InFlight  int       `json:"in_flight"`
+	Waiting   int       `json:"waiting"`
 	MaxConc   int       `json:"max_concurrent"`
 	StartedAt time.Time `json:"started_at"`
 }
 
 func (m *Manager) Stats() Stats {
+	inFlight, limit, waiting := m.lim.stats()
 	return Stats{
 		Total:     m.total.Load(),
 		Succeeded: m.succeeded.Load(),
 		Failed:    m.failed.Load(),
 		Canceled:  m.canceled.Load(),
 		Timeout:   m.timedOut.Load(),
-		InFlight:  len(m.sem),
-		MaxConc:   m.cfg.MaxConcurrent,
+		InFlight:  inFlight,
+		MaxConc:   limit,
+		Waiting:   waiting,
 		StartedAt: m.startedAt,
 	}
 }
@@ -526,8 +531,17 @@ func validSessionID(id string) bool {
 	return true
 }
 
+func (m *Manager) currentConfig() config.Config {
+	m.cfgMu.RLock()
+	defer m.cfgMu.RUnlock()
+	return m.cfg
+}
+
 func (m *Manager) redactText(s string) string {
-	for _, re := range m.redact {
+	m.cfgMu.RLock()
+	rules := append([]*regexp.Regexp{}, m.redact...)
+	m.cfgMu.RUnlock()
+	for _, re := range rules {
 		s = re.ReplaceAllString(s, "[REDACTED]")
 	}
 	return s
@@ -578,4 +592,29 @@ func (m *Manager) countTurn(sessionID string) {
 	m.sessMu.Lock()
 	m.sessions[sessionID]++
 	m.sessMu.Unlock()
+}
+
+// SetConcurrency 运行时调整并发上限（立即生效，排队中的任务会被立刻放行）。
+func (m *Manager) SetConcurrency(n int) {
+	if n <= 0 {
+		return
+	}
+	m.lim.SetLimit(n)
+	m.cfgMu.Lock()
+	m.cfg.MaxConcurrent = n
+	m.cfgMu.Unlock()
+}
+
+// UpdateSettings 更新运行时配置（超时/脱敏/输出上限）。
+// 并发数走 SetConcurrency，避免在这里直接改。
+func (m *Manager) UpdateSettings(fn func(*config.Config)) {
+	m.cfgMu.Lock()
+	defer m.cfgMu.Unlock()
+	fn(&m.cfg)
+	m.redact = m.redact[:0]
+	for _, p := range m.cfg.RedactPatterns {
+		if re, err := regexp.Compile(p); err == nil {
+			m.redact = append(m.redact, re)
+		}
+	}
 }

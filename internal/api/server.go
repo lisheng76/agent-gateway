@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/example/agent-gateway/internal/adapter"
@@ -19,16 +20,31 @@ import (
 )
 
 type Server struct {
-	cfg config.Config
-	mgr *core.Manager
-	reg *adapter.Registry
-	mux *http.ServeMux
+	cfgMu   sync.RWMutex
+	cfg     config.Config
+	cfgPath string
+	mgr     *core.Manager
+	reg     *adapter.Registry
+	mux     *http.ServeMux
 }
 
 func New(cfg config.Config, mgr *core.Manager, reg *adapter.Registry) *Server {
 	s := &Server{cfg: cfg, mgr: mgr, reg: reg, mux: http.NewServeMux()}
 	s.routes()
 	return s
+}
+
+// WithConfigPath 记录配置文件路径：设置接口要能把改动写回文件。
+func (s *Server) WithConfigPath(p string) *Server {
+	s.cfgPath = p
+	return s
+}
+
+// cfgPtr 返回当前配置的副本（并发安全）。
+func (s *Server) cfgPtr() config.Config {
+	s.cfgMu.RLock()
+	defer s.cfgMu.RUnlock()
+	return s.cfg
 }
 
 func (s *Server) Handler() http.Handler {
@@ -57,7 +73,8 @@ func (s *Server) publicPath(p string) bool {
 }
 
 func (s *Server) authorized(r *http.Request) bool {
-	if s.cfg.AuthToken == "" {
+	cfg := s.cfgPtr()
+	if cfg.AuthToken == "" {
 		return true // 显式未配置 token：仅建议本地开发
 	}
 	got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -65,7 +82,7 @@ func (s *Server) authorized(r *http.Request) bool {
 	if got == "" {
 		got = r.URL.Query().Get("token") // SSE 只能靠 query/header 之一，浏览器 EventSource 用 query
 	}
-	return subtle.ConstantTimeCompare([]byte(got), []byte(s.cfg.AuthToken)) == 1
+	return subtle.ConstantTimeCompare([]byte(got), []byte(cfg.AuthToken)) == 1
 }
 
 func (s *Server) routes() {
@@ -82,11 +99,26 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /v1/tasks/{id}/events", s.handleEvents)
 	s.mux.HandleFunc("GET /v1/tasks/{id}/stream", s.handleStream)
 	s.mux.HandleFunc("POST /v1/tasks/{id}/cancel", s.handleCancel)
+
+	// 对话（聊天）
+	s.mux.HandleFunc("POST /v1/chat", s.handleChat)
+
+	// 设置
+	s.mux.HandleFunc("GET /v1/settings", s.handleGetSettings)
+	s.mux.HandleFunc("PUT /v1/settings", s.handlePutSettings)
+
+	// 智能体管理
+	s.mux.HandleFunc("GET /v1/admin/agents", s.handleListAgents)
+	s.mux.HandleFunc("PUT /v1/admin/agents", s.handlePutAgent)
+	s.mux.HandleFunc("DELETE /v1/admin/agents/{name}", s.handleDeleteAgent)
+	s.mux.HandleFunc("POST /v1/admin/agents/{name}/test", s.handleTestAgent)
+
 	s.routesFiles()
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "agents": s.reg.Names(), "max_concurrent": s.cfg.MaxConcurrent})
+	cfg := s.cfgPtr()
+	writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "agents": s.reg.Names(), "max_concurrent": cfg.MaxConcurrent, "version": 1})
 }
 
 func (s *Server) handleAgents(w http.ResponseWriter, _ *http.Request) {
@@ -268,6 +300,7 @@ func writeErr(w http.ResponseWriter, status int, msg string) {
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store") // 设置/任务状态不能被浏览器缓存
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
 }

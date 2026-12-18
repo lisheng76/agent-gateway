@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"os/exec"
+	"sync"
 
 	"github.com/example/agent-gateway/internal/config"
 )
@@ -72,7 +73,7 @@ type Adapter interface {
 
 // Registry 管理已注册并校验过的适配器。
 type Registry struct {
-	agents []config.AgentSpec
+	mu     sync.RWMutex
 	byName map[string]Adapter
 	order  []string
 }
@@ -81,21 +82,50 @@ func NewRegistry() *Registry {
 	return &Registry{byName: map[string]Adapter{}}
 }
 
-func (r *Registry) Register(a Adapter) { r.byName[a.Name()] = a }
+func (r *Registry) Register(a Adapter) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, existed := r.byName[a.Name()]; !existed {
+		r.order = append(r.order, a.Name())
+	}
+	r.byName[a.Name()] = a
+}
+
+// Unregister 移除一个适配器（内置 echo 由调用方控制不删）。
+func (r *Registry) Unregister(name string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.byName[name]; !ok {
+		return false
+	}
+	delete(r.byName, name)
+	for i, n := range r.order {
+		if n == name {
+			r.order = append(r.order[:i], r.order[i+1:]...)
+			break
+		}
+	}
+	return true
+}
 
 func (r *Registry) Get(name string) (Adapter, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	a, ok := r.byName[name]
 	return a, ok
 }
 
-func (r *Registry) Names() []string { return append([]string(nil), r.order...) }
+func (r *Registry) Names() []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return append([]string(nil), r.order...)
+}
 
 // Build 根据配置构建适配器：内置 echo + 按 agents.json 构建 exec 适配器，
 // 并用 allowed_agents 白名单过滤（未在白名单的适配器不会被注册）。
 func Build(cfg config.Config, allowed map[string]bool) (*Registry, error) {
 	reg := NewRegistry()
 	reg.Register(&EchoAdapter{})
-	reg.order = append(reg.order, "echo")
 
 	specs, err := config.LoadAgents(cfg.AgentsFile)
 	if err != nil {
@@ -108,12 +138,27 @@ func Build(cfg config.Config, allowed map[string]bool) (*Registry, error) {
 		if _, err := exec.LookPath(s.Command); err != nil {
 			continue // 机器上没装这个 CLI：跳过
 		}
-		_, existed := reg.byName[s.Name]
-		reg.Register(NewExecAdapter(s))
-		// agents.json 里的定义优先：覆盖内置 echo 时不再重复记入顺序表
-		if !existed {
-			reg.order = append(reg.order, s.Name)
+		if s.Name == "echo" {
+			continue // echo 是内置演示适配器，不允许被同名 spec 覆盖
 		}
+		reg.Register(NewExecAdapter(s))
 	}
 	return reg, nil
+}
+
+// ReplaceWith 用新的注册表内容整体替换（原子切换，供热重载使用）。
+// 已经拿到旧 Adapter 的在途任务不受影响：它们持有的是接口值，不是注册表。
+func (r *Registry) ReplaceWith(other *Registry) {
+	other.mu.RLock()
+	byName := make(map[string]Adapter, len(other.byName))
+	for k, v := range other.byName {
+		byName[k] = v
+	}
+	order := append([]string(nil), other.order...)
+	other.mu.RUnlock()
+
+	r.mu.Lock()
+	r.byName = byName
+	r.order = order
+	r.mu.Unlock()
 }

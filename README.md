@@ -32,20 +32,50 @@ go test -race ./...
 
 ## 2. Web 控制台
 
-启动后浏览器打开 **http://localhost:8080/** 即可（页面本身公开，数据接口仍需 token）：
+启动后浏览器打开 **http://localhost:8080/** 即可（页面本身公开，数据接口仍需 token）。
+顶部四个标签页：**对话 / 任务 / 智能体 / 设置**。
 
-![控制台](docs/ui-screenshot.png)
+### 2.1 对话
 
-要点：
+![对话](docs/ui-chat.png)
 
-- 首次打开页面在右上角填 token → 保存（存 `localStorage`，之后自动带上）
-- 左栏选 agent、写 prompt、设超时 → 提交后**实时流式**看到 `log / text / tool / result / error`
-- 任务列表每 5s 刷新；点任意历史任务可回放它的完整事件流
-- 右栏「取消任务」会杀掉子进程组；「复制输出」拷贝最终结果
-- SSE 断线自动重连（先回放历史再续增量），并有 15s 心跳保活
-- 零外部依赖：HTML/CSS/JS 全内联、无外链，离线/内网/沙箱 iframe 里都能完整渲染
+- 流式显示 agent 输出（`text` 增量、`⚙ 工具调用` 标签），右下角可勾选「流式」与非流式对比
+- **多轮上下文**：同一个对话 = 一个 `session_id`，左侧「新对话」可开多个并行会话（存在 localStorage，切回来还在）
+- 左下「工作区文件」可直接 `＋` 上传客户端文件；点文件跳任务面板看完整预览
+- 回复气泡下方显示状态 · 改了哪些文件 · 耗时；可随时「取消」正在跑的任务
 
-> 页面本身不校验 token（否则浏览器根本打不开控制台），所有 `/v1/*` 数据接口依然强制 `Authorization: Bearer`。
+### 2.2 任务
+
+原始的「提交任务 → SSE 流式事件」视图：左栏是全量客户端工作区（文件树、预览、`↩ 同步回客户端`），
+右栏是执行过程。适合调试和批量提交。
+
+### 2.3 智能体管理
+
+![智能体](docs/ui-agents.png)
+
+- 卡片列出每个 agent：命令与参数、`prompt: stdin/arg`、`输出: text/stream-json`、`pty`、`可续接`、超时
+- 状态徽章实时反映：`可用` / `命令不存在`（可执行文件不在本机）/ `内置`（echo 演示用）
+- **新建 / 编辑**表单覆盖 `agents.json` 的全部字段：
+  名称、可执行文件名、参数（每行一个，支持 `{{prompt}}`/`{{session_id}}`/`{{task_id}}`）、
+  prompt 传法、输出格式、续接参数、环境变量、超时、PTY
+- **试跑**：用 `pong` 试一句，直接看到 status / 耗时 / 输出，不用手工写 curl
+- 保存即生效（写回 `agents.json` + 热重载注册表，不需要重启网关）
+
+### 2.4 设置
+
+![设置](docs/ui-settings.png)
+
+| 项 | 说明 |
+|---|---|
+| 最大并发数（1–64） | 立即生效；调大时排队中的任务会被立刻放行 |
+| 任务默认超时（秒） | 对下一个任务生效 |
+| 输出上限（字节） | 对下一个任务生效 |
+| 访问控制 | 显示掩码 token（如 `de****en`），可设置新 token；改完浏览器自动换用新 token |
+| 输出脱敏规则 | 每行一个正则，保存前逐条校验合法性 |
+| 只读信息 | 监听地址、工作区目录、agents 文件、命令白名单 |
+
+保存会**原子写回配置文件**（临时文件 + rename），并在写入前做范围校验（如并发必须 1–64、正则必须能编译）。
+落盘失败会把内存中的改动回滚，避免「内存改了但重启就丢」。
 
 ## 3. API
 
@@ -63,6 +93,13 @@ go test -race ./...
 | GET | `/v1/tasks/{id}/events` | 事件数组（JSON） |
 | GET | `/v1/tasks/{id}/stream` | **SSE 事件流**：先回放历史，再推增量，终态后发 `final` + `end` 并关闭 |
 | POST | `/v1/tasks/{id}/cancel` | 取消（杀掉整个子进程组） |
+| POST | `/v1/chat` | **对话**：一次问答/多轮，可带 `files`、`stream:true` 走 SSE |
+| GET | `/v1/settings` | 读设置（token 只回掩码） |
+| PUT | `/v1/settings` | 改设置，写回配置文件并热生效 |
+| GET | `/v1/admin/agents` | 智能体列表（含可用性/注册状态） |
+| PUT | `/v1/admin/agents` | 新建或更新一个智能体（写 `agents.json` + 热重载） |
+| DELETE | `/v1/admin/agents/{name}` | 删除智能体（内置 `echo` 不可删） |
+| POST | `/v1/admin/agents/{name}/test` | 用一句话试跑该智能体 |
 
 ### 提交任务
 
@@ -327,8 +364,11 @@ internal/adapter/continue.go   Continuable：多轮会话续接
 internal/core/task.go          Task、Status、Store（落盘 + Recover）
 internal/core/manager.go       并发配额、超时、取消、事件扇出、指标
 internal/core/files.go         会话文件通道：路径校验、原子写、变更检测
+internal/core/limiter.go       可动态调容量的并发闸门
 internal/api/files.go          文件上传/下载/任务文件接口
 internal/api/server.go         HTTP + SSE 路由与鉴权
+internal/api/chat.go           /v1/chat 对话接口（非流式 + SSE）
+internal/api/admin.go          设置读写、智能体 CRUD 与热重载
 internal/api/static.go         go:embed 内置控制台
 internal/api/static/index.html 控制台页面（单文件，无外部依赖）
 scripts/fake-agent             假 agent（联调用）

@@ -101,6 +101,87 @@
   .attached .chip{display:inline-block;font-family:var(--mono);font-size:10.5px;background:#1f2937;
     border:1px solid var(--line);border-radius:5px;padding:1px 6px;margin:2px 4px 0 0;color:var(--txt)}
   .empty.small{padding:22px 14px;font-size:12px}
+
+  /* ---- 顶部标签 ---- */
+  .tabs{display:flex;gap:2px;margin-left:6px}
+  .tab{background:transparent;border:1px solid transparent;border-radius:6px;padding:5px 12px;
+    font-size:13px;color:var(--dim)}
+  .tab:hover{color:var(--txt);background:var(--panel2)}
+  .tab.on{color:var(--txt);background:#1f2937;border-color:var(--line);font-weight:600}
+
+  /* ---- 全屏面板 ---- */
+  .panel{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
+  .panel[hidden]{display:none !important}   /* 不加这条，"hidden" 会被上面的 display:flex 覆盖 */
+  .page{flex:1 1 auto;overflow-y:auto;padding:18px 22px 40px}
+  .pagehead{display:flex;align-items:center;gap:10px;margin-bottom:16px}
+  .pagehead h2{margin:0;font-size:16px;font-weight:600}
+  .cards{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));align-items:start}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+  .card h3{margin:0 0 10px;font-size:13px;font-weight:600}
+  .card label{margin-top:10px}
+  .card input,.card textarea,.card select{width:100%}
+  .card .hint{margin-top:10px}
+  .kv{width:100%;border-collapse:collapse;font-size:12px}
+  .kv td{padding:4px 0;border-bottom:1px solid #21262d;word-break:break-all}
+  .kv td:first-child{color:var(--dim);width:42%;vertical-align:top}
+  .inline{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--dim)}
+  .inline input{width:auto}
+
+  /* ---- 对话 ---- */
+  .chatwrap{flex:1 1 auto;display:grid;grid-template-columns:220px minmax(0,1fr);min-height:0}
+  .chatside{border-right:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;min-height:0}
+  .chatlist{overflow-y:auto;flex:1 1 auto;padding:0 8px 8px}
+  .chatitem{padding:7px 9px;border-radius:6px;cursor:pointer;font-size:12px}
+  .chatitem:hover{background:var(--panel2)}
+  .chatitem.on{background:#1f2937;box-shadow:inset 2px 0 0 var(--acc)}
+  .chatitem .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .chatitem .s{font-size:10.5px;color:var(--dim);font-family:var(--mono)}
+  .chatfiles{overflow-y:auto;max-height:34%;min-height:60px;padding:0 8px 8px;
+    border-top:1px solid var(--line);margin-top:6px}
+  .chatfiles .cf{display:flex;align-items:center;gap:6px;padding:4px 6px;border-radius:5px;
+    font-family:var(--mono);font-size:11.5px;cursor:pointer}
+  .chatfiles .cf:hover{background:var(--panel2)}
+  .chatfiles .cf .n{flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .chatfiles .cf.changed{color:var(--ok)}
+  .chatmain{display:flex;flex-direction:column;min-height:0;min-width:0}
+  .messages{flex:1 1 auto;overflow-y:auto;padding:18px 20px;min-height:0}
+  .msg{display:flex;gap:10px;margin-bottom:16px}
+  .msg .who{flex:0 0 auto;width:30px;height:30px;border-radius:7px;display:flex;align-items:center;
+    justify-content:center;font-size:12px;font-weight:700}
+  .msg.user .who{background:#1f6feb33;color:#79c0ff}
+  .msg.agent .who{background:#3fb95033;color:#7ee787}
+  .msg .body{min-width:0;flex:1 1 auto}
+  .msg .bubble{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:10px 12px;
+    white-space:pre-wrap;word-break:break-word;font-size:13.5px}
+  .msg.user .bubble{background:#161b22}
+  .msg .meta{font-size:11px;color:var(--dim);margin-top:5px;font-family:var(--mono)}
+  .msg .toolchip{display:inline-block;font-family:var(--mono);font-size:11px;color:var(--tool);
+    background:rgba(163,113,247,.1);border:1px solid rgba(163,113,247,.35);border-radius:5px;
+    padding:1px 6px;margin:3px 4px 0 0}
+  .composer{border-top:1px solid var(--line);background:var(--panel);padding:12px 16px;flex:0 0 auto}
+  .composer textarea{min-height:64px}
+
+  /* ---- 智能体卡片 ---- */
+  .acard{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:13px 15px;
+    display:flex;flex-direction:column;gap:8px}
+  .acard .top{display:flex;align-items:center;gap:8px}
+  .acard .nm{font-weight:600;font-size:14px}
+  .acard .cmd{font-family:var(--mono);font-size:11.5px;color:var(--dim);word-break:break-all}
+  .acard .flags{display:flex;gap:5px;flex-wrap:wrap}
+  .acard .flag{font-size:10.5px;padding:1px 6px;border-radius:4px;background:#21262d;color:var(--dim);
+    border:1px solid var(--line);font-family:var(--mono)}
+  .acard .acts{display:flex;gap:6px;margin-top:2px}
+  .acard .testout{margin:0;padding:8px;background:#0f141a;border:1px solid var(--line);border-radius:6px;
+    font-family:var(--mono);font-size:11.5px;white-space:pre-wrap;max-height:150px;overflow:auto}
+  .modal{position:fixed;inset:0;background:#0009;display:flex;align-items:center;justify-content:center;z-index:50;padding:20px}
+  .modal .box{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px 20px;
+    width:min(560px,100%);max-height:88vh;overflow:auto}
+  .modal h3{margin:0 0 12px;font-size:15px}
+  .modal label{margin-top:10px}
+  .modal input,.modal textarea,.modal select{width:100%}
+  .modal .row{margin-top:14px}
+  .modal .chk{display:flex;align-items:center;gap:7px;margin-top:12px;font-size:12.5px;color:var(--txt)}
+  .modal .chk input{width:auto}
   @media(max-width:820px){ main{grid-template-columns:1fr;grid-template-rows:minmax(0,45%) minmax(0,55%)}
     .left{border-right:0;border-bottom:1px solid var(--line)} .tokwrap input{width:120px} }
 </style>
@@ -112,6 +193,12 @@
     Agent Gateway
   </div>
   <div class="status"><span id="dot" class="dot"></span><span id="conn">未连接</span></div>
+  <nav class="tabs" id="tabs">
+    <button class="tab on" data-tab="chat">对话</button>
+    <button class="tab" data-tab="task">任务</button>
+    <button class="tab" data-tab="agents">智能体</button>
+    <button class="tab" data-tab="settings">设置</button>
+  </nav>
   <div class="grow"></div>
   <div class="stats" id="stats"></div>
   <div class="tokwrap">
@@ -178,6 +265,104 @@
   </section>
 </main>
 
+<!-- ========== 对话面板 ========== -->
+<section class="panel" id="panel-chat" hidden>
+  <div class="chatwrap">
+    <aside class="chatside">
+      <div class="sec-title" style="display:flex;align-items:center;gap:8px">
+        对话
+        <span class="grow"></span>
+        <button id="newChat" class="ghost tiny">新对话</button>
+      </div>
+      <div id="chatList" class="chatlist"></div>
+      <div class="sec-title" style="display:flex;align-items:center;gap:8px">
+        工作区文件
+        <span class="grow"></span>
+        <button id="chatAddFiles" class="ghost tiny">＋</button>
+        <input id="chatFilePicker" type="file" multiple hidden>
+      </div>
+      <div id="chatFiles" class="chatfiles"><div class="empty small">暂无文件</div></div>
+    </aside>
+    <div class="chatmain">
+      <div class="head">
+        <span id="chatTitle" class="mono">新对话</span>
+        <span id="chatAgentBadge" class="badge b-queued"></span>
+        <div class="grow"></div>
+        <label class="inline"><input id="chatStream" type="checkbox" checked> 流式</label>
+        <select id="chatAgent" style="width:auto"></select>
+        <button id="chatCancel" class="danger tiny" disabled>取消</button>
+      </div>
+      <div id="chatMessages" class="messages"><div class="empty">选一个智能体，开始对话。可以附上左栏工作区里的文件。</div></div>
+      <div class="composer">
+        <div id="chatAttach" class="attached" hidden></div>
+        <div class="row" style="align-items:flex-end">
+          <textarea id="chatInput" placeholder="说点什么…（Ctrl/⌘ + Enter 发送）" style="min-height:64px"></textarea>
+          <button id="chatSend" class="primary" style="flex:0 0 auto;width:88px;height:38px">发送</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ========== 智能体管理面板 ========== -->
+<section class="panel" id="panel-agents" hidden>
+  <div class="page">
+    <div class="pagehead">
+      <h2>智能体管理</h2>
+      <div class="grow"></div>
+      <button id="agentRefresh" class="ghost">刷新</button>
+      <button id="agentNew" class="primary">＋ 新建智能体</button>
+    </div>
+    <div id="agentCards" class="cards"></div>
+  </div>
+</section>
+
+<!-- ========== 设置面板 ========== -->
+<section class="panel" id="panel-settings" hidden>
+  <div class="page">
+    <div class="pagehead">
+      <h2>设置</h2>
+      <div class="grow"></div>
+      <span id="settingsMsg" class="hint" style="margin:0"></span>
+      <button id="settingsSave" class="primary">保存设置</button>
+    </div>
+    <div class="cards">
+      <div class="card">
+        <h3>运行参数</h3>
+        <label>最大并发任务数（1–64）</label>
+        <input id="setConcurrency" type="number" min="1" max="64">
+        <label>任务默认超时（秒，5–86400）</label>
+        <input id="setTimeout" type="number" min="5">
+        <label>输出上限（字节）</label>
+        <input id="setMaxOutput" type="number" min="1024">
+        <div class="hint">并发数改动立即生效（排队中的任务会被放行）；超时与输出上限对下一个任务生效。</div>
+      </div>
+      <div class="card">
+        <h3>访问控制</h3>
+        <label>当前 token</label>
+        <div class="mono" id="setTokenMasked">—</div>
+        <label>新 token（留空表示不改）</label>
+        <input id="setNewToken" type="password" placeholder="不修改就留空" autocomplete="new-password">
+        <div class="hint">改完 token 后浏览器需要重新填写（会存 localStorage）。留空不动，保存后仍然有效。</div>
+      </div>
+      <div class="card">
+        <h3>输出脱敏规则（每行一个正则）</h3>
+        <textarea id="setRedact" style="min-height:110px" spellcheck="false"></textarea>
+        <div class="hint">agent 输出与落盘文本都会被这些正则替换成 [REDACTED]。</div>
+      </div>
+      <div class="card">
+        <h3>只读信息</h3>
+        <table class="kv">
+          <tr><td>监听地址</td><td class="mono" id="setListen">—</td></tr>
+          <tr><td>工作区目录</td><td class="mono" id="setWorkspace">—</td></tr>
+          <tr><td>agents 配置文件</td><td class="mono" id="setAgentsFile">—</td></tr>
+          <tr><td>允许的命令白名单</td><td class="mono" id="setAllowed">—</td></tr>
+        </table>
+      </div>
+    </div>
+  </div>
+</section>
+
 <script>
 (function(){
   'use strict';
@@ -231,14 +416,22 @@
       setConn(false, /unauthorized/i.test(msg) ? 'token 无效，请重新填写' : '网关不可用');
     });
   }
+  // 供 smart refresh 使用
+  function noop(){
+  }
   function fillAgents(list){
-    var sel = $('agent'), prev = sel.value;
-    sel.textContent = '';
-    if (!list.length){ sel.appendChild(el('option', null, '（无可用 agent）')); return; }
-    list.forEach(function(a){
-      var o = el('option', null, a); o.value = a; sel.appendChild(o);
+    [$('agent'), $('chatAgent')].forEach(function(sel){
+      if (!sel) return;
+      var prev = sel.value;
+      sel.textContent = '';
+      if (!list.length){ sel.appendChild(el('option', null, '（无可用 agent）')); return; }
+      list.forEach(function(a){
+        var o = el('option', null, a); o.value = a; sel.appendChild(o);
+      });
+      if (list.indexOf(prev) >= 0) sel.value = prev;
     });
-    if (list.indexOf(prev) >= 0) sel.value = prev;
+    var c = curChat ? activeChat() : null;
+    if (c && c.agent && list.indexOf(c.agent) >= 0 && $('chatAgent')) $('chatAgent').value = c.agent;
   }
   function refreshStats(){
     if (!token) return Promise.resolve();
@@ -311,6 +504,8 @@
       box.textContent = '';
       box.appendChild(el('div', 'empty small', '还没有文件。点「添加文件」选几个，或直接写 prompt 让它生成。'));
       renderAttached();
+      renderChatAttach();
+      renderChatFiles();
       return;
     }
     box.textContent = '';
@@ -327,6 +522,8 @@
       box.appendChild(row);
     });
     renderAttached();
+    renderChatAttach();
+    renderChatFiles();
     var canSync = Object.keys(localMode).length > 0 || Object.keys(agentChanged).length > 0;
     $('syncBack').disabled = !canSync;
   }
@@ -563,6 +760,425 @@
     });
   }
 
+
+  /* ================= 面板切换 ================= */
+  function showTab(name){
+    ['chat','task','agents','settings'].forEach(function(t){
+      var p = document.getElementById('panel-' + t);
+      if (p) p.hidden = (t !== name);
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('#tabs .tab'), function(b){
+      b.className = 'tab' + (b.dataset.tab === name ? ' on' : '');
+    });
+    document.querySelector('main').style.display = (name === 'task') ? 'grid' : 'none';
+    if (name === 'agents') loadAgents();
+    if (name === 'settings') loadSettings();
+    if (name === 'chat') { refreshFiles(); }
+    localStorage.setItem('gw_tab', name);
+  }
+
+  /* ================= 对话 ================= */
+  var chats = [];            // [{id, title, msgs:[{role,text,tools,meta}], agent}]
+  var curChat = null;
+  var runningTaskId = '';    // 当前流式对话对应的任务 id（用于取消）
+
+  function loadChats(){
+    try { chats = JSON.parse(localStorage.getItem('gw_chats') || '[]'); } catch(e){ chats = []; }
+  }
+  function saveChats(){
+    // 只存最近的 20 个对话，避免 localStorage 膨胀
+    localStorage.setItem('gw_chats', JSON.stringify(chats.slice(0, 20)));
+  }
+  function newChatId(){ return 'sess_' + Math.random().toString(36).slice(2, 10); }
+
+  function activeChat(){
+    if (!curChat){ createChat(); }
+    return chats.filter(function(c){ return c.id === curChat; })[0];
+  }
+  function createChat(){
+    var c = { id: newChatId(), title: '新对话', msgs: [], agent: '' };
+    chats.unshift(c);
+    curChat = c.id;
+    saveChats();
+    renderChatList();
+    renderMessages();
+    setSession(c.id);   // 对话与工作区共用同一个 session 目录
+    refreshFiles();
+  }
+  function openChat(id){
+    curChat = id;
+    var c = activeChat();
+    if (c) { setSession(c.id); refreshFiles(); }
+    renderChatList(); renderMessages();
+  }
+  function renderChatList(){
+    var box = $('chatList');
+    box.textContent = '';
+    if (!chats.length){ box.appendChild(el('div','empty small','还没有对话')); return; }
+    chats.forEach(function(c){
+      var it = el('div', 'chatitem' + (c.id === curChat ? ' on' : ''));
+      it.appendChild(el('div', 't', c.title || '新对话'));
+      it.appendChild(el('div', 's', c.id.replace('sess_','') + ' · ' + c.msgs.length + ' 条'));
+      it.onclick = function(){ openChat(c.id); };
+      box.appendChild(it);
+    });
+  }
+
+  function renderMessages(){
+    var c = activeChat();
+    var box = $('chatMessages');
+    box.textContent = '';
+    $('chatTitle').textContent = c.id;
+    if (!c.msgs.length){
+      box.appendChild(el('div','empty','选一个智能体，开始对话。可以附上左栏工作区里的文件。'));
+      return;
+    }
+    c.msgs.forEach(function(m, i){ box.appendChild(messageNode(m, i)); });
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function messageNode(m, idx){
+    var wrap = el('div', 'msg ' + (m.role === 'user' ? 'user' : 'agent'));
+    wrap.dataset.idx = idx;
+    wrap.appendChild(el('div', 'who', m.role === 'user' ? '我' : 'AI'));
+    var body = el('div', 'body');
+    var bubble = el('div', 'bubble', m.text || '');
+    body.appendChild(bubble);
+    if (m.tools && m.tools.length){
+      var row = el('div');
+      m.tools.forEach(function(t){ row.appendChild(el('span','toolchip','⚙ ' + t)); });
+      body.appendChild(row);
+    }
+    if (m.meta) body.appendChild(el('div','meta', m.meta));
+    wrap.appendChild(body);
+    return wrap;
+  }
+
+  function pushMessage(role, text){
+    var c = activeChat();
+    c.msgs.push({ role: role, text: text, tools: [] });
+    saveChats();
+    renderChatList();
+    var box = $('chatMessages');
+    if (c.msgs.length === 1) box.textContent = '';
+    box.appendChild(messageNode(c.msgs[c.msgs.length - 1], c.msgs.length - 1));
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function renderChatFiles(){
+    var box = $('chatFiles');
+    if (!box) return;
+    box.textContent = '';
+    if (!wsFiles.length){ box.appendChild(el('div','empty small','暂无文件')); return; }
+    wsFiles.forEach(function(f){
+      var row = el('div', 'cf' + (agentChanged[f.path] ? ' changed' : ''));
+      row.appendChild(el('span', 'n', (agentChanged[f.path] ? '✎ ' : '📄 ') + f.path));
+      row.appendChild(el('span', 'sz', f.size + 'B'));
+      row.onclick = function(){
+        showTab('task');           // 到任务面板里看完整预览
+        selectFile(f.path);
+      };
+      box.appendChild(row);
+    });
+  }
+
+  function renderChatAttach(){
+    var box = $('chatAttach');
+    var paths = wsFiles.map(function(f){ return f.path; });
+    if (!paths.length){ box.hidden = true; box.textContent = ''; return; }
+    box.hidden = false; box.textContent = '';
+    box.appendChild(el('span', null, '将附带工作区文件：'));
+    paths.slice(0, 7).forEach(function(p){ box.appendChild(el('span','chip', p)); });
+    if (paths.length > 7) box.appendChild(el('span','chip','+' + (paths.length - 7)));
+  }
+
+  function sendChat(){
+    var text = $('chatInput').value.trim();
+    if (!text) return;
+    if (!token){ $('hint').textContent = '请先在右上角填写 token。'; showTab('settings'); return; }
+    var c = activeChat();
+    if (!c.msgs.length) c.title = text.slice(0, 28);
+    pushMessage('user', text);
+    $('chatInput').value = '';
+    c.agent = $('chatAgent').value;
+    saveChats();
+
+    var useStream = $('chatStream').checked;
+    // 工作区里的文件已经在服务端会话目录里（上传时就落盘了），
+    // 所以对话请求只需要带上 session_id，agent 天然能读到。
+    if (!useStream){
+      $('chatSend').disabled = true; runningTaskId = '';
+      api('/v1/chat', { method: 'POST', body: JSON.stringify({ agent: c.agent, prompt: text, session_id: c.id }) })
+        .then(function(r){ $('chatSend').disabled = false; finishChat(c, r); })
+        .catch(function(e){ $('chatSend').disabled = false; pushMessage('agent', '出错：' + e.message); });
+      return;
+    }
+
+    // 流式：POST 带 stream=true 会返回 SSE，fetch 读流比 EventSource 更灵活
+    $('chatSend').disabled = true; $('chatCancel').disabled = false;
+    var reply = { role: 'agent', text: '', tools: [], meta: '' };
+    c.msgs.push(reply);
+    var box = $('chatMessages');
+    if (c.msgs.length === 1) box.textContent = '';
+    var node = messageNode(reply, c.msgs.length - 1);
+    box.appendChild(node); box.scrollTop = box.scrollHeight;
+    var bubble = node.querySelector('.bubble');
+    var meta = null;
+    var toolRow = null;
+
+    fetch('/v1/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+      body: JSON.stringify({ agent: c.agent, prompt: text, session_id: c.id, stream: true })
+    }).then(function(resp){
+      if (!resp.ok) { throw new Error('HTTP ' + resp.status); }
+      reply.task_id = resp.headers.get('X-Gateway-Task') || '';
+      runningTaskId = reply.task_id;
+      if (reply.task_id) $('chatCancel').disabled = false;
+      var reader = resp.body.getReader();
+      var dec = new TextDecoder();
+      var buf = '';
+      function pump(){
+        return reader.read().then(function(chunk){
+          if (chunk.done) return;
+          buf += dec.decode(chunk.value, { stream: true });
+          var idx;
+          while ((idx = buf.indexOf('\n\n')) >= 0){
+            var frame = buf.slice(0, idx); buf = buf.slice(idx + 2);
+            handleFrame(frame);
+          }
+          return pump();
+        });
+      }
+      function handleFrame(frame){
+        var evName = '', data = '';
+        frame.split('\n').forEach(function(line){
+          if (line.indexOf('data:') === 0) data += line.slice(5).trim();
+          else if (line.indexOf('event:') === 0) evName = line.slice(6).trim();
+        });
+        if (!data) return;
+        var j; try { j = JSON.parse(data); } catch(e){ return; }
+        if (evName === 'final'){
+          reply.meta = (j.status || '') + (j.changed_files && j.changed_files.length ? ' · 改了 ' + j.changed_files.join(', ') : '');
+          finishChat(c, j);
+          return;
+        }
+        if (j.type === 'text' && j.text){
+          reply.text += j.text;
+          bubble.textContent = reply.text;
+          box.scrollTop = box.scrollHeight;
+        } else if (j.type === 'tool'){
+          reply.tools.push(j.tool || 'tool');
+          if (!toolRow){ toolRow = el('div'); node.querySelector('.body').insertBefore(toolRow, null); }
+          toolRow.appendChild(el('span','toolchip','⚙ ' + (j.tool || 'tool')));
+        } else if (j.type === 'error'){
+          reply.text += '\n[error] ' + (j.error || '');
+          bubble.textContent = reply.text;
+        }
+      }
+      return pump();
+    }).catch(function(e){
+      reply.text += '\n出错：' + e.message;
+      bubble.textContent = reply.text;
+    }).finally(function(){
+      $('chatSend').disabled = false; $('chatCancel').disabled = true;
+      runningTaskId = '';
+      saveChats();
+    });
+  }
+
+  function finishChat(c, r){
+    var last = c.msgs[c.msgs.length - 1];
+    if (last && last.role === 'agent'){
+      if (r.response && r.response !== last.text){ last.text = r.response; }
+      last.meta = [r.status, (r.changed_files || []).join(', '), r.elapsed_ms ? r.elapsed_ms + 'ms' : '']
+        .filter(Boolean).join(' · ');
+      renderMessages();
+    } else if (r.response){
+      pushMessage('agent', r.response);
+    }
+    saveChats();
+    (r.changed_files || []).forEach(function(p){ agentChanged[p] = true; });
+    refreshFiles();
+    if (selected) selectFile(selected);
+  }
+
+  /* ================= 智能体管理 ================= */
+  function loadAgents(){
+    if (!token) return Promise.resolve();
+    return api('/v1/admin/agents').then(function(d){
+      renderAgentCards(d.agents || []);
+    }).catch(function(e){
+      $('agentCards').textContent = '';
+      $('agentCards').appendChild(el('div','empty','加载失败：' + e.message));
+    });
+  }
+
+  function renderAgentCards(list){
+    var box = $('agentCards');
+    box.textContent = '';
+    if (!list.length){ box.appendChild(el('div','empty','还没有智能体')); return; }
+    list.forEach(function(a){
+      var c = el('div', 'acard');
+      var top = el('div', 'top');
+      top.appendChild(el('span', 'nm', a.name));
+      if (a.builtin) top.appendChild(el('span','badge b-queued','内置'));
+      else if (!a.available) top.appendChild(el('span','badge b-failed','命令不存在'));
+      else if (!a.registered) top.appendChild(el('span','badge b-timeout','未注册'));
+      else top.appendChild(el('span','badge b-succeeded','可用'));
+      box.appendChild(c);
+      c.appendChild(top);
+      c.appendChild(el('div','cmd', (a.command || '') + ' ' + (a.args || []).join(' ')));
+      var flags = el('div','flags');
+      if (a.prompt_via) flags.appendChild(el('span','flag','prompt: ' + a.prompt_via));
+      if (a.input_format) flags.appendChild(el('span','flag','输出: ' + a.input_format));
+      if (a.pty) flags.appendChild(el('span','flag','pty'));
+      if (a.continue_args && a.continue_args.length) flags.appendChild(el('span','flag','可续接'));
+      if (a.timeout_seconds) flags.appendChild(el('span','flag', a.timeout_seconds + 's'));
+      c.appendChild(flags);
+      var acts = el('div','acts');
+      var bTest = el('button','ghost tiny','试跑');
+      bTest.onclick = function(){ testAgent(a.name, c, bTest); };
+      acts.appendChild(bTest);
+      if (!a.builtin){
+        var bEdit = el('button','ghost tiny','编辑');
+        bEdit.onclick = function(){ agentModal(a); };
+        acts.appendChild(bEdit);
+        var bDel = el('button','danger tiny','删除');
+        bDel.onclick = function(){
+          if (!confirm('删除智能体 ' + a.name + '？')) return;
+          api('/v1/admin/agents/' + encodeURIComponent(a.name), { method: 'DELETE' })
+            .then(function(){ loadAgents(); })
+            .catch(function(e){ alert('删除失败：' + e.message); });
+        };
+        acts.appendChild(bDel);
+      }
+      c.appendChild(acts);
+      c.dataset.agent = a.name;
+    });
+  }
+
+  function testAgent(name, card, btn){
+    btn.disabled = true; btn.textContent = '试跑中…';
+    api('/v1/admin/agents/' + encodeURIComponent(name) + '/test', {
+      method: 'POST', body: JSON.stringify({ prompt: 'reply with the single word: pong' })
+    }).then(function(r){
+      btn.disabled = false; btn.textContent = '试跑';
+      var old = card.querySelector('.testout');
+      if (old) old.remove();
+      var pre = el('pre','testout',
+        '状态: ' + r.status + (r.error ? '\n错误: ' + r.error : '') +
+        '\n耗时: ' + (r.elapsed_ms || 0) + 'ms\n输出:\n' + (r.output || '(空)'));
+      card.appendChild(pre);
+    }).catch(function(e){
+      btn.disabled = false; btn.textContent = '试跑';
+      alert('试跑失败：' + e.message);
+    });
+  }
+
+  function agentModal(existing){
+    var isNew = !existing;
+    var a = existing || { name:'', command:'', args:[], prompt_via:'stdin', input_format:'text', pty:false, continue_args:[], env:[], timeout_seconds:300 };
+    var m = el('div','modal');
+    var box = el('div','box');
+    box.innerHTML =
+      '<h3>' + (isNew ? '新建智能体' : '编辑 ' + a.name) + '</h3>' +
+      '<label>名称（对话里显示，且作为 model 名）</label><input id="mName" value="' + esc(a.name) + '"' + (isNew ? '' : ' disabled') + '>' +
+      '<label>可执行文件名（不带路径）</label><input id="mCmd" value="' + esc(a.command) + '" placeholder="例如 claude / codex / echo">' +
+      '<label>参数（每行一个，可含 {{prompt}} / {{session_id}} / {{task_id}}）</label><textarea id="mArgs" style="min-height:70px">' + esc((a.args||[]).join('\n')) + '</textarea>' +
+      '<label>prompt 传法</label><select id="mVia"><option value="stdin">stdin（推荐）</option><option value="arg">arg（命令行参数）</option></select>' +
+      '<label>输出格式</label><select id="mFmt"><option value="text">text（纯文本/逐行）</option><option value="stream-json">stream-json（NDJSON 事件流）</option></select>' +
+      '<label>多轮续接参数（每行一个，留空则不支持续接）</label><textarea id="mCont" style="min-height:60px" placeholder="--resume&#10;{{session_id}}">' + esc((a.continue_args||[]).join('\n')) + '</textarea>' +
+      '<label>环境变量（每行 KEY=VALUE）</label><textarea id="mEnv" style="min-height:50px">' + esc((a.env||[]).join('\n')) + '</textarea>' +
+      '<label>超时（秒）</label><input id="mTimeout" type="number" value="' + (a.timeout_seconds || 300) + '">' +
+      '<div class="chk"><input id="mPty" type="checkbox"' + (a.pty ? ' checked' : '') + '><span>用伪终端执行（兼容需要 TTY / isatty 的 CLI）</span></div>' +
+      '<div class="row"><button id="mSave" class="primary">保存</button><button id="mCancel" class="ghost">取消</button></div>';
+    m.appendChild(box);
+    document.body.appendChild(m);
+    box.querySelector('#mVia').value = a.prompt_via || 'stdin';
+    box.querySelector('#mFmt').value = a.input_format || 'text';
+    box.querySelector('#mCancel').onclick = function(){ m.remove(); };
+    m.onclick = function(e){ if (e.target === m) m.remove(); };
+    box.querySelector('#mSave').onclick = function(){
+      var lines = function(id){ return (box.querySelector(id).value || '').split('\n').map(function(x){ return x.trim(); }).filter(Boolean); };
+      var payload = {
+        name: box.querySelector('#mName').value.trim(),
+        command: box.querySelector('#mCmd').value.trim(),
+        args: lines('#mArgs'),
+        prompt_via: box.querySelector('#mVia').value,
+        input_format: box.querySelector('#mFmt').value,
+        continue_args: lines('#mCont'),
+        env: lines('#mEnv'),
+        timeout_seconds: parseInt(box.querySelector('#mTimeout').value, 10) || 300,
+        pty: box.querySelector('#mPty').checked
+      };
+      if (!payload.name || !payload.command){ alert('名称和可执行文件必填'); return; }
+      api('/v1/admin/agents', { method: 'PUT', body: JSON.stringify(payload) })
+        .then(function(){ m.remove(); loadAgents(); refreshHealth(); })
+        .catch(function(e){ alert('保存失败：' + e.message); });
+    };
+  }
+
+  /* ================= 设置 ================= */
+  // settingsDirty：用户改过表单之后，迟到的异步 loadSettings 不许再覆盖输入
+  // （否则会出现「填了 2 → 被旧值 4 覆盖 → 保存成 4」这种竞态）
+  var settingsDirty = {};
+
+  function markDirty(id){
+    var n = $(id);
+    if (!n) return;
+    n.addEventListener('input', function(){ settingsDirty[id] = true; });
+  }
+  ['setConcurrency','setTimeout','setMaxOutput','setRedact','setNewToken'].forEach(markDirty);
+
+  function applySetting(id, value){
+    var n = $(id);
+    if (!n || settingsDirty[id]) return;
+    n.value = value;
+  }
+
+  function loadSettings(){
+    if (!token) return Promise.resolve();
+    return api('/v1/settings').then(function(s){
+      applySetting('setConcurrency', s.max_concurrent);
+      applySetting('setTimeout', s.task_timeout_seconds);
+      applySetting('setMaxOutput', s.max_output_bytes);
+      applySetting('setRedact', (s.redact_patterns || []).join('\n'));
+      $('setTokenMasked').textContent = s.auth_token_set ? (s.auth_token_masked || '已设置') : '（未设置，当前不鉴权）';
+      $('setListen').textContent = s.listen || '—';
+      $('setWorkspace').textContent = s.workspace_root || '—';
+      $('setAgentsFile').textContent = s.agents_file || '—';
+      $('setAllowed').textContent = (s.allowed_agents || []).join(', ') || '—';
+    }).catch(function(e){
+      $('settingsMsg').textContent = '加载失败：' + e.message;
+    });
+  }
+
+  function saveSettings(){
+    var patch = {
+      max_concurrent: parseInt($('setConcurrency').value, 10),
+      task_timeout_seconds: parseInt($('setTimeout').value, 10),
+      max_output_bytes: parseInt($('setMaxOutput').value, 10),
+      redact_patterns: $('setRedact').value.split('\n').map(function(x){ return x.trim(); }).filter(Boolean)
+    };
+    var nt = $('setNewToken').value;
+    if (nt !== '') patch.new_auth_token = nt;
+    $('settingsMsg').textContent = '保存中…';
+    api('/v1/settings', { method: 'PUT', body: JSON.stringify(patch) }).then(function(s){
+      $('settingsMsg').textContent = '已保存并写入配置文件';
+      $('setNewToken').value = '';
+      settingsDirty = {}; // 保存成功后允许服务端值回填
+      if (nt !== ''){
+        token = nt; localStorage.setItem('gw_token', nt); $('token').value = nt;
+      }
+      loadSettings(); refreshStats(); refreshHealth();
+    }).catch(function(e){
+      $('settingsMsg').textContent = '保存失败：' + e.message;
+    });
+  }
+
+  function esc(v){ return String(v == null ? '' : v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
   /* ---------- 绑定 ---------- */
   $('submit').onclick = submit;
   $('addFiles').onclick = function(){ $('filePicker').click(); };
@@ -586,7 +1202,9 @@
     token = $('token').value.trim();
     localStorage.setItem('gw_token', token);
     $('hint').textContent = token ? 'token 已保存到本机 localStorage。' : '已清空 token。';
-    refreshHealth().then(refreshStats);
+    refreshHealth().then(function(){
+      refreshStats(); refreshTasks(); refreshFiles(); loadAgents(); loadSettings();
+    });
   };
   $('cancel').onclick = function(){
     if (!current) return;
@@ -605,8 +1223,34 @@
     setTimeout(function(){ $('copy').textContent = '复制输出'; }, 1200);
   };
 
+  /* ---------- 新面板绑定 ---------- */
+  Array.prototype.forEach.call(document.querySelectorAll('#tabs .tab'), function(b){
+    b.onclick = function(){ showTab(b.dataset.tab); };
+  });
+  $('chatSend').onclick = sendChat;
+  $('chatInput').addEventListener('keydown', function(e){
+    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') sendChat();
+  });
+  $('newChat').onclick = function(){ createChat(); };
+  $('chatCancel').onclick = function(){
+    $('chatCancel').disabled = true;
+    if (!runningTaskId) return;
+    api('/v1/tasks/' + encodeURIComponent(runningTaskId) + '/cancel', { method: 'POST' })
+      .then(function(){ $('hint').textContent = '已请求取消。'; })
+      .catch(function(){});
+  };
+  $('chatAddFiles').onclick = function(){ $('chatFilePicker').click(); };
+  $('chatFilePicker').onchange = function(e){ uploadFiles(e.target.files); e.target.value = ''; };
+  $('agentRefresh').onclick = loadAgents;
+  $('agentNew').onclick = function(){ agentModal(null); };
+  $('settingsSave').onclick = saveSettings;
+
   /* ---------- 启动 ---------- */
-  refreshHealth().then(function(){ refreshStats(); refreshTasks(); refreshFiles(); });
+  loadChats();
+  refreshHealth().then(function(){ refreshStats(); refreshTasks(); refreshFiles(); loadAgents(); });
+  var lastTab = localStorage.getItem('gw_tab') || 'chat';
+  showTab(lastTab);
+  if (!chats.length) { createChat(); } else { curChat = chats[0].id; setSession(curChat); renderChatList(); renderMessages(); }
   setInterval(function(){ if (token) { refreshStats(); refreshTasks(); } }, 5000);
   // 首次访问且没有 token：直接聚焦输入框
   if (!token) setTimeout(function(){ $('token').focus(); }, 100);

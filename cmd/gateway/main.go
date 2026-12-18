@@ -39,7 +39,7 @@ func main() {
 		log.Fatalf("store: %v", err)
 	}
 	mgr := core.NewManager(cfg, reg, store)
-	srv := api.New(cfg, mgr, reg)
+	srv := api.New(cfg, mgr, reg).WithConfigPath(*cfgPath)
 
 	httpSrv := &http.Server{
 		Addr:              cfg.Listen,
