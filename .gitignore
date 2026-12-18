@@ -5,6 +5,9 @@ dist/
 # 运行时数据：任务快照、事件日志、会话工作目录（都是本机生成，不该进仓库）
 workspaces/_tasks/
 workspaces/sessions/
+workspaces/*.db
+workspaces/*.db-wal
+workspaces/*.db-shm
 
 # 本地覆盖的配置（可能含 token）
 config.local.json

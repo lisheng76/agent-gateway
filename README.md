@@ -21,7 +21,8 @@ go build -o bin/gateway ./cmd/gateway
 cp scripts/fake-agent /usr/local/bin/fake-agent && chmod +x /usr/local/bin/fake-agent
 
 GATEWAY_TOKEN=devtoken ./bin/gateway -config config.example.json
-# 日志：agent-gateway listening on 0.0.0.0:8080 | agents=[echo fakeagent slow]
+# 日志：agent-gateway listening on 0.0.0.0:8080 | agents=[echo fakeagent slow] | db=workspaces/sessions.db
+# 会话记录落在 SQLite（纯 Go 驱动，无需 cgo），换 -db 可换库文件位置
 ```
 
 跑测试（含 `-race`）：
@@ -40,7 +41,8 @@ go test -race ./...
 ![对话](docs/ui-chat.png)
 
 - 流式显示 agent 输出（`text` 增量、`⚙ 工具调用` 标签），右下角可勾选「流式」与非流式对比
-- **多轮上下文**：同一个对话 = 一个 `session_id`，左侧「新对话」可开多个并行会话（存在 localStorage，切回来还在）
+- **多轮上下文**：同一个对话 = 一个 `session_id`，左侧「新对话」可开多个并行会话；会话标题与消息记录存在服务端 SQLite，换浏览器/换设备照样读得到
+- 会话项 hover 出 `✎`（重命名）/ `🗑`（删除）
 - 左下「工作区文件」可直接 `＋` 上传客户端文件；点文件跳任务面板看完整预览
 - 回复气泡下方显示状态 · 改了哪些文件 · 耗时；可随时「取消」正在跑的任务
 
@@ -93,7 +95,12 @@ go test -race ./...
 | GET | `/v1/tasks/{id}/events` | 事件数组（JSON） |
 | GET | `/v1/tasks/{id}/stream` | **SSE 事件流**：先回放历史，再推增量，终态后发 `final` + `end` 并关闭 |
 | POST | `/v1/tasks/{id}/cancel` | 取消（杀掉整个子进程组） |
-| POST | `/v1/chat` | **对话**：一次问答/多轮，可带 `files`、`stream:true` 走 SSE |
+| POST | `/v1/chat` | **对话**：一次问答/多轮，可带 `files`、`stream:true` 走 SSE；问答会写入会话数据库 |
+| GET | `/v1/sessions` | 会话列表（`?limit=`，带最后一条消息预览、消息数、`persistence` 标记） |
+| GET | `/v1/sessions/{sid}` | 会话详情 + 全部消息（`{session, messages}`） |
+| PUT | `/v1/sessions/{sid}` | 重命名会话（`{"title":"..."}`） |
+| DELETE | `/v1/sessions/{sid}` | 删除会话：级联删除消息 + 清理该会话工作目录 |
+| POST | `/v1/sessions/{sid}/messages` | 直接往会话里追加一条消息（迁移/脚本导入用） |
 | GET | `/v1/settings` | 读设置（token 只回掩码） |
 | PUT | `/v1/settings` | 改设置，写回配置文件并热生效 |
 | GET | `/v1/admin/agents` | 智能体列表（含可用性/注册状态） |
@@ -172,6 +179,33 @@ done
 curl -s -X POST localhost:8080/v1/tasks/sync -H 'Authorization: Bearer devtoken' \
   -H 'Content-Type: application/json' -d '{"agent":"fakeagent","prompt":"hi"}' | jq -r .output
 ```
+
+### 会话记录存在哪（SQLite）
+
+对话记录不再放浏览器，统一落在网关的 SQLite 3 文件里：
+
+- 默认 `<workspace_root>/sessions.db`，用 `-db` 指定，例：`./gateway -config config.example.json -db /var/lib/gw/sessions.db`
+- 驱动是纯 Go 的 [`modernc.org/sqlite`](https://pkg.go.dev/modernc.org/sqlite)，**不需要 cgo**，交叉编译照样出单文件二进制
+- 打开参数：WAL 日志 + `foreign_keys=ON` + `busy_timeout=5000`；单连接串行写，避免 `SQLITE_BUSY`
+- 两张表：
+
+| 表 | 关键列 |
+|---|---|
+| `sessions` | `id`(PK) `title` `agent` `created_at` `updated_at` |
+| `messages` | `id`(PK) `session_id`(FK→`sessions.id` ON DELETE CASCADE) `seq` `role` `text` `tools` `meta` `task_id` `changed_files` `created_at`，`UNIQUE(session_id, seq)` |
+
+- 落库时机：`POST /v1/chat` 进来先 `EnsureSession` + 写 user 消息；agent 的回复（含 `task_id`、工具调用、改了哪些文件）在终态写入，流式走 SSE 的 `final` 分支
+- 标题取第一句话，之后可在控制台或用 `PUT /v1/sessions/{sid}` 改名；删会话会级联删消息，并清掉 `<workspace_root>/sessions/<sid>` 工作目录
+- 直接查库：
+
+```bash
+# 任意 SQLite 客户端都能打开（sqlite3 CLI、DB Browser、DataGrip 都行）
+sqlite3 workspaces/sessions.db 'select id,title,updated_at from sessions order by updated_at desc limit 5;'
+sqlite3 workspaces/sessions.db 'select seq,role,substr(text,1,60) from messages where session_id="sess_xxx" order by seq;'
+```
+
+- 没配数据库（例如嵌入式调用时没调 `WithSessions`）时，`GET /v1/sessions` 返回 `{"sessions":[],"persistence":false}`，控制台退回本地内存态
+- 时间戳按 `RFC3339Nano` 文本存，直观可读，排序仍是字典序 == 时间序
 
 ## 4. 适配器：怎么接一个新 CLI
 
@@ -367,7 +401,9 @@ internal/core/files.go         会话文件通道：路径校验、原子写、�
 internal/core/limiter.go       可动态调容量的并发闸门
 internal/api/files.go          文件上传/下载/任务文件接口
 internal/api/server.go         HTTP + SSE 路由与鉴权
-internal/api/chat.go           /v1/chat 对话接口（非流式 + SSE）
+internal/api/chat.go           /v1/chat 对话接口（非流式 + SSE），并落库
+internal/api/sessions.go       会话 CRUD 接口
+internal/session/store.go      SQLite 会话存储（modernc.org/sqlite，纯 Go）
 internal/api/admin.go          设置读写、智能体 CRUD 与热重载
 internal/api/static.go         go:embed 内置控制台
 internal/api/static/index.html 控制台页面（单文件，无外部依赖）
@@ -378,7 +414,7 @@ scripts/fake-agent             假 agent（联调用）
 
 1. **容器化执行**：`docker run --rm --network none --memory 512m -v <session>:/work -w /work <image> <cli>`
 2. **多租户**：token → 租户/配额/允许的 agent 集合（`allowed_agents` 按租户下发）
-3. **持久化换后端**：`Store` 接口化，任务/事件写 Redis Stream，SSE 走 `XREAD BLOCK`
+3. **持久化换后端**：会话已落 SQLite，任务/事件仍在内存 + 落盘；可把 `Store` 接口化接 Redis Stream，SSE 走 `XREAD BLOCK`
 4. **成本与审计**：解析 `stream-json` 里的 usage 字段，按任务记 token / 费用；审计日志记录 who/what/when
 5. **Webhook 回调**：任务终态 POST 到 `callback_url`，替代长连接轮询
 6. **可观测**：`/metrics` Prometheus 指标（任务数、耗时直方图、活跃订阅数）

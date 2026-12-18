@@ -3,11 +3,14 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/example/agent-gateway/internal/core"
+	"github.com/example/agent-gateway/internal/session"
 )
 
 // POST /v1/chat —— 面向「跟智能体对话」的便捷接口。
@@ -72,6 +75,20 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// 会话记录落库（SQLite）：先建会话 + 写入用户这条消息
+	if s.sessions != nil {
+		if err := s.sessions.EnsureSession(req.SessionID, req.Agent, req.Prompt); err != nil {
+			writeErr(w, http.StatusInternalServerError, "persist session: "+err.Error())
+			return
+		}
+		if _, err := s.sessions.AppendMessage(req.SessionID, session.Message{
+			Role: "user", Text: req.Prompt, ChangedFiles: filePaths(req.Files),
+		}); err != nil {
+			writeErr(w, http.StatusInternalServerError, "persist message: "+err.Error())
+			return
+		}
+	}
+
 	task, err := s.mgr.Submit(core.SubmitRequest{
 		Agent: req.Agent, Prompt: req.Prompt, SessionID: req.SessionID,
 		TimeoutSeconds: req.TimeoutSeconds,
@@ -91,6 +108,7 @@ func (s *Server) handleChat(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, chatResp{SessionID: task.SessionID, TaskID: task.ID, Agent: task.Agent, Status: "running"})
 		return
 	}
+	s.persistAgentReply(final)
 	writeJSON(w, http.StatusOK, chatResp{
 		SessionID:    final.SessionID,
 		TaskID:       final.ID,
@@ -139,6 +157,7 @@ func (s *Server) streamChat(w http.ResponseWriter, r *http.Request, taskID, sess
 		case ev, ok := <-sub.C:
 			if !ok {
 				if t, err := s.mgr.Get(taskID); err == nil {
+					s.persistAgentReply(t)
 					b, _ := json.Marshal(chatResp{
 						SessionID: t.SessionID, TaskID: t.ID, Agent: t.Agent, Status: string(t.Status),
 						Response: t.Response, Output: t.Output, ChangedFiles: t.ChangedFiles,
@@ -155,4 +174,41 @@ func (s *Server) streamChat(w http.ResponseWriter, r *http.Request, taskID, sess
 			flusher.Flush()
 		}
 	}
+}
+
+// persistAgentReply 把 agent 的最终回复写进 SQLite（对话记录）。
+// 文本取 response（净结果），没有则用 output；同时记录改了哪些文件与状态。
+func (s *Server) persistAgentReply(t *core.Task) {
+	if s.sessions == nil || t == nil {
+		return
+	}
+	text := t.Response
+	if strings.TrimSpace(text) == "" {
+		text = strings.TrimSpace(t.Output)
+	}
+	meta := string(t.Status)
+	if t.Error != "" {
+		meta += " · " + t.Error
+	}
+	if t.StartedAt != nil && t.FinishedAt != nil {
+		meta += " · " + strconv.FormatInt(t.FinishedAt.Sub(*t.StartedAt).Milliseconds(), 10) + "ms"
+	}
+	if _, err := s.sessions.AppendMessage(t.SessionID, session.Message{
+		Role: "agent", Text: text, Meta: meta, TaskID: t.ID, ChangedFiles: t.ChangedFiles,
+	}); err != nil {
+		// 落库失败不应该影响已经返回给客户端的结果，只记日志
+		log.Printf("session persist failed (task %s): %v", t.ID, err)
+	}
+}
+
+// filePaths 取上传文件里的路径列表（存进用户消息的 changed_files 用途：记录这条消息带了哪些文件）。
+func filePaths(files []fileWire) []string {
+	if len(files) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(files))
+	for _, f := range files {
+		out = append(out, f.Path)
+	}
+	return out
 }

@@ -17,20 +17,28 @@ import (
 	"github.com/example/agent-gateway/internal/adapter"
 	"github.com/example/agent-gateway/internal/config"
 	"github.com/example/agent-gateway/internal/core"
+	"github.com/example/agent-gateway/internal/session"
 )
 
 type Server struct {
-	cfgMu   sync.RWMutex
-	cfg     config.Config
-	cfgPath string
-	mgr     *core.Manager
-	reg     *adapter.Registry
-	mux     *http.ServeMux
+	cfgMu    sync.RWMutex
+	cfg      config.Config
+	cfgPath  string
+	mgr      *core.Manager
+	reg      *adapter.Registry
+	sessions *session.Store // 会话记录（SQLite）；为 nil 表示未启用持久化
+	mux      *http.ServeMux
 }
 
 func New(cfg config.Config, mgr *core.Manager, reg *adapter.Registry) *Server {
 	s := &Server{cfg: cfg, mgr: mgr, reg: reg, mux: http.NewServeMux()}
 	s.routes()
+	return s
+}
+
+// WithSessions 注入会话存储（SQLite）。
+func (s *Server) WithSessions(st *session.Store) *Server {
+	s.sessions = st
 	return s
 }
 
@@ -99,6 +107,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /v1/tasks/{id}/events", s.handleEvents)
 	s.mux.HandleFunc("GET /v1/tasks/{id}/stream", s.handleStream)
 	s.mux.HandleFunc("POST /v1/tasks/{id}/cancel", s.handleCancel)
+	s.routesSessions()
 
 	// 对话（聊天）
 	s.mux.HandleFunc("POST /v1/chat", s.handleChat)

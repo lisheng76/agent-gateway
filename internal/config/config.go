@@ -24,6 +24,7 @@ type Config struct {
 	AllowedCommands []string      `json:"allowed_commands"` // 只读/安全命令白名单，第一个可执行文件名匹配
 	RedactPatterns  []string      `json:"redact_patterns"`  // 输出脱敏正则
 	AgentsFile      string        `json:"agents_file"`
+	DBFile          string        `json:"db_file"` // 会话记录（SQLite）路径
 }
 
 func Default() Config {
@@ -82,6 +83,9 @@ func Load(path string) (Config, error) {
 	cfg.WorkspaceRoot = abs
 	if cfg.AgentsFile == "" {
 		cfg.AgentsFile = filepath.Join(cfg.WorkspaceRoot, "agents.json")
+	}
+	if cfg.DBFile == "" {
+		cfg.DBFile = filepath.Join(cfg.WorkspaceRoot, "sessions.db")
 	}
 	return cfg, nil
 }

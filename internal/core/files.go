@@ -239,3 +239,26 @@ func atomicWrite(abs string, content []byte) error {
 	}
 	return os.Rename(name, abs)
 }
+
+// PurgeSessionFiles 删除某个会话的工作目录（删会话记录时顺带清理，避免孤儿文件）。
+// 只允许删 sessions/ 下的目录，且 session_id 先经过白名单校验。
+func (m *Manager) PurgeSessionFiles(sessionID string) error {
+	if !validSessionID(sessionID) {
+		return fmt.Errorf("%w: %q", ErrInvalidSession, sessionID)
+	}
+	base, err := filepath.Abs(filepath.Join(m.cfg.WorkspaceRoot, "sessions"))
+	if err != nil {
+		return err
+	}
+	dir, err := filepath.Abs(filepath.Join(base, sessionID))
+	if err != nil {
+		return err
+	}
+	if !strings.HasPrefix(dir, base+string(filepath.Separator)) {
+		return fmt.Errorf("%w: escapes sessions dir: %q", ErrBadPath, sessionID)
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		return err
+	}
+	return nil
+}

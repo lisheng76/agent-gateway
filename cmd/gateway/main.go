@@ -16,10 +16,12 @@ import (
 	"github.com/example/agent-gateway/internal/api"
 	"github.com/example/agent-gateway/internal/config"
 	"github.com/example/agent-gateway/internal/core"
+	"github.com/example/agent-gateway/internal/session"
 )
 
 func main() {
 	cfgPath := flag.String("config", "", "path to config.json")
+	dbPath := flag.String("db", "", "path to sessions SQLite db (default: <workspace_root>/sessions.db)")
 	flag.Parse()
 
 	cfg, err := config.Load(*cfgPath)
@@ -41,6 +43,18 @@ func main() {
 	mgr := core.NewManager(cfg, reg, store)
 	srv := api.New(cfg, mgr, reg).WithConfigPath(*cfgPath)
 
+	// 会话记录（SQLite）：纯 Go 驱动，不需要 cgo
+	dbFile := cfg.DBFile
+	if *dbPath != "" {
+		dbFile = *dbPath
+	}
+	sessStore, err := session.Open(dbFile)
+	if err != nil {
+		log.Fatalf("session store: %v", err)
+	}
+	defer sessStore.Close()
+	srv.WithSessions(sessStore)
+
 	httpSrv := &http.Server{
 		Addr:              cfg.Listen,
 		Handler:           srv.Handler(),
@@ -52,8 +66,8 @@ func main() {
 	defer stop()
 
 	go func() {
-		log.Printf("agent-gateway listening on %s | workspace=%s | agents=%v | max_concurrent=%d",
-			cfg.Listen, cfg.WorkspaceRoot, reg.Names(), cfg.MaxConcurrent)
+		log.Printf("agent-gateway listening on %s | workspace=%s | db=%s | agents=%v | max_concurrent=%d",
+			cfg.Listen, cfg.WorkspaceRoot, dbFile, reg.Names(), cfg.MaxConcurrent)
 		if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("listen: %v", err)
 		}

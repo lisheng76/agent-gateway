@@ -134,7 +134,11 @@
   .chatitem{padding:7px 9px;border-radius:6px;cursor:pointer;font-size:12px}
   .chatitem:hover{background:var(--panel2)}
   .chatitem.on{background:#1f2937;box-shadow:inset 2px 0 0 var(--acc)}
+  .chatitem{position:relative;padding-right:58px}
   .chatitem .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .chatitem .cacts{position:absolute;right:4px;top:50%;transform:translateY(-50%);display:none;gap:3px}
+  .chatitem:hover .cacts{display:flex}
+  .chatitem .cacts button{padding:1px 5px;font-size:10px;line-height:1.4}
   .chatitem .s{font-size:10.5px;color:var(--dim);font-family:var(--mono)}
   .chatfiles{overflow-y:auto;max-height:34%;min-height:60px;padding:0 8px 8px;
     border-top:1px solid var(--line);margin-top:6px}
@@ -782,12 +786,44 @@
   var curChat = null;
   var runningTaskId = '';    // 当前流式对话对应的任务 id（用于取消）
 
+  // 会话记录持久化在服务端 SQLite：列表/消息都从 /v1/sessions 拉，
+  // localStorage 只记「上次看的是哪个会话」。
+  var persistenceOn = false;
+
   function loadChats(){
-    try { chats = JSON.parse(localStorage.getItem('gw_chats') || '[]'); } catch(e){ chats = []; }
+    if (!token) return Promise.resolve();
+    return api('/v1/sessions').then(function(d){
+      persistenceOn = !!d.persistence;
+      chats = (d.sessions || []).map(function(s){
+        return { id: s.id, title: s.title || '新对话', agent: s.agent || '',
+                 message_count: s.message_count, preview: s.preview || '', msgs: null };
+      });
+      return chats;
+    }).catch(function(){ chats = []; });
   }
-  function saveChats(){
-    // 只存最近的 20 个对话，避免 localStorage 膨胀
-    localStorage.setItem('gw_chats', JSON.stringify(chats.slice(0, 20)));
+  function refreshChatsQuietly(){
+    if (!token || !persistenceOn) return Promise.resolve();
+    return api('/v1/sessions').then(function(d){
+      var byId = {};
+      (d.sessions || []).forEach(function(x){ byId[x.id] = x; });
+      // 更新已有条目的元信息，保留本地正在用的 msgs
+      chats.forEach(function(c){
+        var srv = byId[c.id];
+        if (!srv) return;
+        c.title = srv.title || c.title;
+        c.message_count = srv.message_count;
+        c.agent = srv.agent || c.agent;
+      });
+      // 服务端有而本地没有的（别的设备/浏览器创建的）也补进来
+      (d.sessions || []).forEach(function(x){
+        if (!chats.some(function(c){ return c.id === x.id; })){
+          chats.push({ id: x.id, title: x.title || '新对话', agent: x.agent || '',
+                       message_count: x.message_count, preview: x.preview || '', msgs: null });
+        }
+      });
+      chats.sort(function(a, b){ return (b.id === curChat) - (a.id === curChat); });
+      renderChatList();
+    }).catch(function(){});
   }
   function newChatId(){ return 'sess_' + Math.random().toString(36).slice(2, 10); }
 
@@ -796,10 +832,10 @@
     return chats.filter(function(c){ return c.id === curChat; })[0];
   }
   function createChat(){
-    var c = { id: newChatId(), title: '新对话', msgs: [], agent: '' };
+    var c = { id: newChatId(), title: '新对话', agent: '', msgs: [], isNew: true };
     chats.unshift(c);
     curChat = c.id;
-    saveChats();
+    localStorage.setItem('gw_curchat', c.id);
     renderChatList();
     renderMessages();
     setSession(c.id);   // 对话与工作区共用同一个 session 目录
@@ -807,9 +843,31 @@
   }
   function openChat(id){
     curChat = id;
+    localStorage.setItem('gw_curchat', id);
     var c = activeChat();
     if (c) { setSession(c.id); refreshFiles(); }
-    renderChatList(); renderMessages();
+    renderChatList();
+    loadChatMessages(id);   // 从 SQLite 拉这个消息列表
+  }
+
+  // 从服务端拉一个会话的完整消息
+  function loadChatMessages(id){
+    if (!token || !persistenceOn) { renderMessages(); return Promise.resolve(); }
+    return api('/v1/sessions/' + encodeURIComponent(id)).then(function(d){
+      var c = chats.filter(function(x){ return x.id === id; })[0];
+      if (!c) return;
+      c.msgs = (d.messages || []).map(function(m){
+        return { role: m.role, text: m.text, tools: m.tools || [], meta: m.meta || '',
+                 task_id: m.task_id || '', changed_files: m.changed_files || [], seq: m.seq };
+      });
+      c.title = (d.session && d.session.title) || c.title;
+      c.message_count = (d.session && d.session.message_count) || c.msgs.length;
+      renderChatList();
+      if (curChat === id) renderMessages();
+    }).catch(function(e){
+      $('chatMessages').textContent = '';
+      $('chatMessages').appendChild(el('div','empty','加载会话失败：' + e.message));
+    });
   }
   function renderChatList(){
     var box = $('chatList');
@@ -818,8 +876,42 @@
     chats.forEach(function(c){
       var it = el('div', 'chatitem' + (c.id === curChat ? ' on' : ''));
       it.appendChild(el('div', 't', c.title || '新对话'));
-      it.appendChild(el('div', 's', c.id.replace('sess_','') + ' · ' + c.msgs.length + ' 条'));
+      var n = c.message_count != null ? c.message_count : (c.msgs || []).length;
+      it.appendChild(el('div', 's', c.id.replace('sess_','') + ' · ' + n + ' 条'));
       it.onclick = function(){ openChat(c.id); };
+      it.title = '单击打开';
+
+      var acts = el('div', 'cacts');
+      var bRen = el('button', 'ghost tiny', '✎');
+      bRen.title = '重命名';
+      bRen.onclick = function(e){
+        e.stopPropagation();
+        var t = prompt('重命名会话', c.title || '');
+        if (t === null) return;
+        t = t.trim();
+        if (!t) return;
+        api('/v1/sessions/' + encodeURIComponent(c.id), { method: 'PUT', body: JSON.stringify({ title: t }) })
+          .then(function(){ c.title = t; renderChatList(); })
+          .catch(function(err){ alert('重命名失败：' + err.message); });
+      };
+      var bDel = el('button', 'danger tiny', '🗑');
+      bDel.title = '删除会话（同时删除它的工作区文件）';
+      bDel.onclick = function(e){
+        e.stopPropagation();
+        if (!confirm('删除会话「' + (c.title || c.id) + '」？消息记录和它的工作区文件都会被删除。')) return;
+        api('/v1/sessions/' + encodeURIComponent(c.id), { method: 'DELETE' })
+          .then(function(){
+            chats = chats.filter(function(x){ return x.id !== c.id; });
+            if (curChat === c.id){
+              if (chats.length){ curChat = chats[0].id; setSession(curChat); loadChatMessages(curChat); }
+              else { createChat(); }
+            }
+            renderChatList();
+          })
+          .catch(function(err){ alert('删除失败：' + err.message); });
+      };
+      acts.appendChild(bRen); acts.appendChild(bDel);
+      it.appendChild(acts);
       box.appendChild(it);
     });
   }
@@ -829,6 +921,7 @@
     var box = $('chatMessages');
     box.textContent = '';
     $('chatTitle').textContent = c.id;
+    if (c.msgs == null){ box.appendChild(el('div','empty','加载中…')); return; }
     if (!c.msgs.length){
       box.appendChild(el('div','empty','选一个智能体，开始对话。可以附上左栏工作区里的文件。'));
       return;
@@ -856,8 +949,8 @@
 
   function pushMessage(role, text){
     var c = activeChat();
+    if (c.msgs == null) c.msgs = [];
     c.msgs.push({ role: role, text: text, tools: [] });
-    saveChats();
     renderChatList();
     var box = $('chatMessages');
     if (c.msgs.length === 1) box.textContent = '';
@@ -901,7 +994,6 @@
     pushMessage('user', text);
     $('chatInput').value = '';
     c.agent = $('chatAgent').value;
-    saveChats();
 
     var useStream = $('chatStream').checked;
     // 工作区里的文件已经在服务端会话目录里（上传时就落盘了），
@@ -917,6 +1009,7 @@
     // 流式：POST 带 stream=true 会返回 SSE，fetch 读流比 EventSource 更灵活
     $('chatSend').disabled = true; $('chatCancel').disabled = false;
     var reply = { role: 'agent', text: '', tools: [], meta: '' };
+    if (c.msgs == null) c.msgs = [];
     c.msgs.push(reply);
     var box = $('chatMessages');
     if (c.msgs.length === 1) box.textContent = '';
@@ -983,7 +1076,6 @@
     }).finally(function(){
       $('chatSend').disabled = false; $('chatCancel').disabled = true;
       runningTaskId = '';
-      saveChats();
     });
   }
 
@@ -997,7 +1089,8 @@
     } else if (r.response){
       pushMessage('agent', r.response);
     }
-    saveChats();
+    // 消息已由 /v1/chat 写入 SQLite，这里只需刷新会话列表的计数与时间
+    refreshChatsQuietly();
     (r.changed_files || []).forEach(function(p){ agentChanged[p] = true; });
     refreshFiles();
     if (selected) selectFile(selected);
@@ -1172,6 +1265,7 @@
         token = nt; localStorage.setItem('gw_token', nt); $('token').value = nt;
       }
       loadSettings(); refreshStats(); refreshHealth();
+      bootstrapChats();
     }).catch(function(e){
       $('settingsMsg').textContent = '保存失败：' + e.message;
     });
@@ -1204,6 +1298,7 @@
     $('hint').textContent = token ? 'token 已保存到本机 localStorage。' : '已清空 token。';
     refreshHealth().then(function(){
       refreshStats(); refreshTasks(); refreshFiles(); loadAgents(); loadSettings();
+      return bootstrapChats();   // 保存 token 后才有权限拉会话记录
     });
   };
   $('cancel').onclick = function(){
@@ -1246,11 +1341,32 @@
   $('settingsSave').onclick = saveSettings;
 
   /* ---------- 启动 ---------- */
-  loadChats();
-  refreshHealth().then(function(){ refreshStats(); refreshTasks(); refreshFiles(); loadAgents(); });
+  // 有 token 之后要做的事：拉会话记录（SQLite）并恢复上次选中的会话
+  function bootstrapChats(){
+    if (!token) return Promise.resolve();
+    return loadChats().then(function(){
+      var last = localStorage.getItem('gw_curchat');
+      var exists = last && chats.some(function(c){ return c.id === last; });
+      if (exists){
+        curChat = last;
+      } else if (chats.length){
+        curChat = chats[0].id;
+      } else {
+        createChat();
+        return; // createChat 已 setSession / renderMessages
+      }
+      setSession(curChat);
+      renderChatList();
+      return loadChatMessages(curChat);
+    });
+  }
+
+  refreshHealth().then(function(){
+    refreshStats(); refreshTasks(); refreshFiles(); loadAgents();
+    return bootstrapChats();
+  });
   var lastTab = localStorage.getItem('gw_tab') || 'chat';
   showTab(lastTab);
-  if (!chats.length) { createChat(); } else { curChat = chats[0].id; setSession(curChat); renderChatList(); renderMessages(); }
   setInterval(function(){ if (token) { refreshStats(); refreshTasks(); } }, 5000);
   // 首次访问且没有 token：直接聚焦输入框
   if (!token) setTimeout(function(){ $('token').focus(); }, 100);
