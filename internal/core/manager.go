@@ -20,9 +20,10 @@ import (
 )
 
 var (
-	ErrUnknownAgent  = errors.New("unknown agent")
-	ErrTaskNotFound  = errors.New("task not found")
-	ErrTaskNotActive = errors.New("task not active")
+	ErrUnknownAgent   = errors.New("unknown agent")
+	ErrInvalidSession = errors.New("invalid session_id")
+	ErrTaskNotFound   = errors.New("task not found")
+	ErrTaskNotActive  = errors.New("task not active")
 )
 
 // maxReplayEvents 限制订阅时的历史回放条数，避免一个超长任务把内存/带宽打爆。
@@ -161,12 +162,13 @@ func (m *Manager) run(ctx context.Context, st *taskState, ag adapter.Adapter, re
 	defer close(st.done)
 	defer st.cancel()
 
+	var runStarted time.Time
 	// 并发配额：满则在此排队（受同一个 ctx 超时约束）
 	select {
 	case m.sem <- struct{}{}:
 		defer func() { <-m.sem }()
 	case <-ctx.Done():
-		m.finish(st, StatusTimeout, -1, "timed out while queued")
+		m.finish(st, StatusTimeout, -1, "timed out while queued", time.Time{})
 		return
 	}
 
@@ -175,6 +177,7 @@ func (m *Manager) run(ctx context.Context, st *taskState, ag adapter.Adapter, re
 		t.StartedAt = &now
 		t.Status = StatusRunning
 	})
+	runStarted = time.Now()
 	_ = m.store.SaveTask(st.snapshot())
 
 	sink := func(ev adapter.Event) {
@@ -216,20 +219,20 @@ func (m *Manager) run(ctx context.Context, st *taskState, ag adapter.Adapter, re
 
 	switch {
 	case err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded):
-		m.finish(st, StatusTimeout, -1, "task timeout: "+timeout.String())
+		m.finish(st, StatusTimeout, -1, "task timeout: "+timeout.String(), runStarted)
 	case err != nil && errors.Is(ctx.Err(), context.Canceled):
-		m.finish(st, StatusCanceled, -1, "canceled by user")
+		m.finish(st, StatusCanceled, -1, "canceled by user", runStarted)
 	case err != nil:
-		m.finish(st, StatusFailed, -1, err.Error())
+		m.finish(st, StatusFailed, -1, err.Error(), runStarted)
 	case exitCode != 0:
-		m.finish(st, StatusFailed, exitCode, fmt.Sprintf("agent exited with code %d", exitCode))
+		m.finish(st, StatusFailed, exitCode, fmt.Sprintf("agent exited with code %d", exitCode), runStarted)
 	default:
-		m.finish(st, StatusSucceeded, 0, "")
+		m.finish(st, StatusSucceeded, 0, "", runStarted)
 	}
 }
 
 // finish 落终态、关闭所有订阅 channel（只关一次）。
-func (m *Manager) finish(st *taskState, status Status, exitCode int, errMsg string) {
+func (m *Manager) finish(st *taskState, status Status, exitCode int, errMsg string, runStarted time.Time) {
 	now := time.Now().UTC()
 	st.mu.Lock()
 	st.task.Status = status
@@ -237,6 +240,14 @@ func (m *Manager) finish(st *taskState, status Status, exitCode int, errMsg stri
 	st.task.Error = errMsg
 	st.task.FinishedAt = &now
 	st.task.EventCount = len(st.history)
+	// 哪些文件被 agent 改了：用运行起始时间做 mtime 对比
+	if !runStarted.IsZero() {
+		st.task.ChangedFiles = m.ChangedSince(st.task.SessionID, runStarted)
+	}
+	// 净结果：优先 stream-json 的 result，其次整段 stdout
+	if st.task.Response == "" {
+		st.task.Response = strings.TrimSpace(st.task.Output)
+	}
 	for _, ch := range st.subs {
 		if !st.closed[ch] {
 			st.closed[ch] = true
@@ -264,6 +275,9 @@ func (m *Manager) finish(st *taskState, status Status, exitCode int, errMsg stri
 // publish 把事件广播给所有订阅者并落盘。全程持锁 + 非阻塞发送，慢消费者不会拖慢 agent。
 func (m *Manager) publish(st *taskState, ev adapter.Event) {
 	st.mu.Lock()
+	if ev.Type == adapter.EventResult && ev.Text != "" {
+		st.task.Response = ev.Text // stream-json 的最终结果，最贴近「回话内容」
+	}
 	ev.Seq = len(st.history)
 	st.history = append(st.history, ev)
 	for _, ch := range st.subs {
@@ -469,18 +483,47 @@ func (m *Manager) Stats() Stats {
 	}
 }
 
+// SessionDir 返回（必要时创建）会话工作目录。
+func (m *Manager) SessionDir(sessionID string) (string, error) {
+	return m.prepareWorkdir(sessionID)
+}
+
 // prepareWorkdir 为会话创建隔离目录：<workspace_root>/sessions/<session_id>
 func (m *Manager) prepareWorkdir(sessionID string) (string, error) {
+	// 先校验、后建目录：MkdirAll 之前就要挡住 ../ 和绝对路径，
+	// 否则 session_id 能在外层目录里创建任意路径。
+	if !validSessionID(sessionID) {
+		return "", fmt.Errorf("%w: %q", ErrInvalidSession, sessionID)
+	}
 	dir := filepath.Join(m.cfg.WorkspaceRoot, "sessions", sessionID)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
 		return "", err
 	}
-	abs, _ := filepath.Abs(dir)
-	root, _ := filepath.Abs(m.cfg.WorkspaceRoot)
+	root, _ := filepath.Abs(filepath.Join(m.cfg.WorkspaceRoot, "sessions"))
 	if !strings.HasPrefix(abs, root+string(filepath.Separator)) {
 		return "", errors.New("workdir escapes workspace root")
 	}
+	if err := os.MkdirAll(abs, 0o755); err != nil {
+		return "", err
+	}
 	return abs, nil
+}
+
+// validSessionID 只允许字母数字、下划线、连字符，长度 1..64。
+// 这样 session_id 永远只能落在 sessions/ 下面一层，不可能穿越。
+func validSessionID(id string) bool {
+	if len(id) == 0 || len(id) > 64 {
+		return false
+	}
+	for _, r := range id {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '_', r == '-':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 func (m *Manager) redactText(s string) string {

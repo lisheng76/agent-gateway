@@ -83,6 +83,24 @@
   .stats{display:flex;gap:12px;font-size:11.5px;color:var(--dim);flex-wrap:wrap}
   .stats b{color:var(--txt);font-weight:600}
   .hint{font-size:11.5px;color:var(--dim);margin-top:8px;line-height:1.5}
+  .tiny{font-size:11.5px;padding:3px 8px;border-radius:5px}
+  .ws{border-bottom:1px solid var(--line);display:flex;flex-direction:column;max-height:52%;min-height:190px}
+  .wsmeta{font-family:var(--mono);font-size:10.5px;color:var(--dim);padding:0 14px 8px}
+  .filelist{overflow-y:auto;min-height:0;flex:1 1 auto;padding:0 8px 8px}
+  .file{display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:6px;cursor:pointer;font-size:12.5px}
+  .file:hover{background:var(--panel2)}
+  .file.sel{background:#1f2937;box-shadow:inset 2px 0 0 var(--acc)}
+  .file .nm{font-family:var(--mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1 1 auto}
+  .file .sz{font-size:10.5px;color:var(--dim);flex:0 0 auto}
+  .file .tick{font-size:10.5px;flex:0 0 auto}
+  .preview{border-top:1px solid var(--line);background:#0f141a;display:flex;flex-direction:column;min-height:0;flex:1 1 auto}
+  .pvhead{display:flex;align-items:center;gap:6px;padding:6px 10px;border-bottom:1px solid var(--line);font-size:11.5px}
+  .pvbody{margin:0;padding:10px;overflow:auto;font-family:var(--mono);font-size:11.5px;white-space:pre-wrap;
+    word-break:break-word;max-height:220px;color:#c9d1d9}
+  .attached{margin-top:8px;font-size:11.5px;color:var(--dim);line-height:1.6}
+  .attached .chip{display:inline-block;font-family:var(--mono);font-size:10.5px;background:#1f2937;
+    border:1px solid var(--line);border-radius:5px;padding:1px 6px;margin:2px 4px 0 0;color:var(--txt)}
+  .empty.small{padding:22px 14px;font-size:12px}
   @media(max-width:820px){ main{grid-template-columns:1fr;grid-template-rows:minmax(0,45%) minmax(0,55%)}
     .left{border-right:0;border-bottom:1px solid var(--line)} .tokwrap input{width:120px} }
 </style>
@@ -104,6 +122,29 @@
 
 <main>
   <section class="col left">
+    <div class="ws">
+      <div class="sec-title" style="display:flex;align-items:center;gap:8px">
+        客户端工作区
+        <span class="grow"></span>
+        <button id="newSession" class="ghost tiny" title="换一个干净的工作区">新建</button>
+      </div>
+      <div id="wsMeta" class="wsmeta">session: —</div>
+      <div class="row" style="padding:0 14px 8px">
+        <button id="addFiles" class="ghost tiny" style="flex:0 0 auto">＋ 添加文件</button>
+        <button id="syncBack" class="ghost tiny" style="flex:0 0 auto" disabled>↩ 同步回客户端</button>
+        <input id="filePicker" type="file" multiple hidden>
+      </div>
+      <div id="fileList" class="filelist"><div class="empty small">还没有文件。点「添加文件」选几个，或直接写 prompt 让它生成。</div></div>
+      <div id="filePreview" class="preview" hidden>
+        <div class="pvhead">
+          <span id="pvName" class="mono"></span>
+          <span class="grow"></span>
+          <span id="pvBadge" class="badge b-queued">未改</span>
+          <button id="pvClose" class="ghost tiny">×</button>
+        </div>
+        <pre id="pvBody" class="pvbody"></pre>
+      </div>
+    </div>
     <div class="pad">
       <label for="agent">智能体（agent）</label>
       <select id="agent" style="width:100%"></select>
@@ -118,6 +159,7 @@
           <button id="submit" class="primary" style="width:100%">提交任务</button>
         </div>
       </div>
+      <div id="attached" class="attached" hidden></div>
       <div class="hint" id="hint">先填 token 并保存，再提交。token 只存在本机 localStorage。</div>
     </div>
     <div class="sec-title">任务列表</div>
@@ -232,6 +274,160 @@
     }).catch(function(){});
   }
 
+
+  /* ---------- 客户端工作区（文件树 <-> 会话目录） ---------- */
+  var sessionId = localStorage.getItem('gw_session') || newSessionId();
+  var wsFiles = [];          // [{path,size,mod_time}]
+  var localText = {};        // path -> 客户端手上这份的文本（用于上传）
+  var localMode = {};        // path -> 'added' | 'edited'  客户端做过哪些改动（用于「回传」）
+  var pendingUpload = {};    // path -> true  下次提交要带着的客户端内容（提交后清空，避免覆盖 agent 的编辑）
+  var selected = null;       // 当前选中的文件路径
+  var agentChanged = {};     // path -> true  本次任务被 agent 改过
+
+  function newSessionId(){
+    var s = 'sess_' + Math.random().toString(36).slice(2, 10);
+    localStorage.setItem('gw_session', s);
+    return s;
+  }
+  function setSession(id){
+    sessionId = id; localStorage.setItem('gw_session', id);
+    $('wsMeta').textContent = 'session: ' + id;
+  }
+
+  function refreshFiles(){
+    if (!token) return Promise.resolve();
+    $('wsMeta').textContent = 'session: ' + sessionId;
+    return api('/v1/sessions/' + encodeURIComponent(sessionId) + '/files').then(function(d){
+      wsFiles = (d.files || []).filter(function(f){ return !f.is_dir; });
+      renderFiles();
+    }).catch(function(err){
+      $('wsMeta').textContent = 'session: ' + sessionId + ' · ' + err.message;
+    });
+  }
+
+  function renderFiles(){
+    var box = $('fileList');
+    if (!wsFiles.length){
+      box.textContent = '';
+      box.appendChild(el('div', 'empty small', '还没有文件。点「添加文件」选几个，或直接写 prompt 让它生成。'));
+      renderAttached();
+      return;
+    }
+    box.textContent = '';
+    wsFiles.forEach(function(f){
+      var row = el('div', 'file' + (f.path === selected ? ' sel' : ''));
+      var icon = f.path.match(/\.(png|jpe?g|gif|svg)$/i) ? '🖼' : (f.path.match(/\.(go|py|js|ts|json|md|txt)$/i) ? '📄' : '📄');
+      row.appendChild(el('span', 'tick', icon));
+      row.appendChild(el('span', 'nm', f.path));
+      if (agentChanged[f.path]) row.appendChild(el('span', 'badge b-succeeded', 'agent 已改'));
+      else if (localMode[f.path] === 'added') row.appendChild(el('span', 'badge b-running', '新加入'));
+      else if (localMode[f.path] === 'edited') row.appendChild(el('span', 'badge b-queued', '客户端已改'));
+      row.appendChild(el('span', 'sz', f.size + ' B'));
+      row.onclick = function(){ selectFile(f.path); };
+      box.appendChild(row);
+    });
+    renderAttached();
+    var canSync = Object.keys(localMode).length > 0 || Object.keys(agentChanged).length > 0;
+    $('syncBack').disabled = !canSync;
+  }
+
+  function renderAttached(){
+    var box = $('attached');
+    var keys = wsFiles.map(function(f){ return f.path; });
+    if (!keys.length){ box.hidden = true; box.textContent = ''; return; }
+    box.hidden = false;
+    box.textContent = '';
+    box.appendChild(el('span', null, '附带的文件：'));
+    keys.slice(0, 6).forEach(function(p){ box.appendChild(el('span', 'chip', p)); });
+    if (keys.length > 6) box.appendChild(el('span', 'chip', '+' + (keys.length - 6)));
+  }
+
+  function selectFile(path){
+    selected = path;
+    renderFiles();
+    var f = wsFiles.filter(function(x){ return x.path === path; })[0];
+    if (!f) return;
+    $('filePreview').hidden = false;
+    $('pvName').textContent = path;
+    var b = $('pvBadge'); b.textContent = '';
+    if (agentChanged[path]) b.className = 'badge b-succeeded', b.textContent = 'agent 已改';
+    else if (localMode[path] === 'added') b.className = 'badge b-running', b.textContent = '新加入';
+    else if (localMode[path] === 'edited') b.className = 'badge b-queued', b.textContent = '客户端已改';
+    else b.className = 'badge b-queued', b.textContent = '未改';
+
+    // 二进制文件不预览
+    if (/\.(png|jpe?g|gif|ico|pdf|zip)$/i.test(path)){
+      $('pvBody').textContent = '（二进制文件，' + f.size + ' 字节，不做预览）';
+      return;
+    }
+    $('pvBody').textContent = '加载中…';
+    api('/v1/sessions/' + encodeURIComponent(sessionId) + '/files/' + path).then(function(text){
+      if (typeof text === 'string'){ $('pvBody').textContent = text; }
+      else if (text && text.raw !== undefined){ $('pvBody').textContent = text.raw; }
+      else { $('pvBody').textContent = JSON.stringify(text); }
+    }).catch(function(err){ $('pvBody').textContent = '读取失败：' + err.message; });
+  }
+
+  function uploadFiles(list){
+    var files = Array.prototype.slice.call(list || []);
+    if (!files.length) return;
+    var payload = { files: [] };
+    var pending = files.length;
+    files.forEach(function(f){
+      var reader = new FileReader();
+      reader.onload = function(){
+        var bytes = new Uint8Array(reader.result);
+        var bin = '';
+        for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+        payload.files.push({ path: f.name, content: btoa(bin) });
+        localMode[f.name] = 'added';
+        pendingUpload[f.name] = true;
+        if (f.type.indexOf('text') === 0 || /\.(md|txt|json|go|py|js)$/i.test(f.name)){
+          localText[f.name] = new TextDecoder().decode(bytes); // 留一份客户端原文
+        }
+        if (--pending === 0){
+          $('hint').textContent = '上传中…';
+          api('/v1/sessions/' + encodeURIComponent(sessionId) + '/files', {
+            method: 'POST', body: JSON.stringify(payload)
+          }).then(function(d){
+            $('hint').textContent = '已把 ' + d.results.length + ' 个文件放进工作区，agent 现在可以直接编辑。';
+            return refreshFiles();
+          }).catch(function(err){ $('hint').textContent = '上传失败：' + err.message; });
+        }
+      };
+      reader.readAsArrayBuffer(f);
+    });
+  }
+
+  // 把 agent 改过的文件 / 客户端改过的文件同步回客户端（下载到本地）
+  function syncBack(){
+    var targets = {};
+    Object.keys(agentChanged).forEach(function(p){ targets[p] = 'agent'; });
+    Object.keys(localMode).forEach(function(p){ targets[p] = localMode[p]; });
+    var paths = Object.keys(targets);
+    if (!paths.length) return;
+    var i = 0;
+    (function next(){
+      if (i >= paths.length){
+        $('hint').textContent = '已同步 ' + paths.length + ' 个文件到本地下载目录。';
+        return;
+      }
+      var p = paths[i++];
+      api('/v1/sessions/' + encodeURIComponent(sessionId) + '/files/' + p + '?download=1');
+      // 用 fetch + blob 触发下载（api() 只返回文本，这里走原生）
+      fetch('/v1/sessions/' + encodeURIComponent(sessionId) + '/files/' + p,
+            { headers: { 'Authorization': 'Bearer ' + token } })
+        .then(function(r){ return r.blob(); })
+        .then(function(blob){
+          var url = URL.createObjectURL(blob);
+          var a = document.createElement('a');
+          a.href = url; a.download = p.split('/').pop(); a.click();
+          URL.revokeObjectURL(url);
+          next();
+        }).catch(next);
+    })();
+  }
+
   /* ---------- 事件渲染 ---------- */
   function renderEvent(ev){
     var s = $('stream');
@@ -260,6 +456,11 @@
     var box = el('div', 'final ' + task.status);
     box.appendChild(el('div', null, '任务 ' + task.id + ' 结束：' + task.status +
       (task.error ? '（' + task.error + '）' : '') + ' · 事件 ' + (task.event_count || 0) + ' 条'));
+    if (task.response && task.response !== task.output){
+      var resp = el('div', 'ev-result', task.response);
+      resp.style.marginTop = '6px';
+      box.appendChild(resp);
+    }
     if (task.output){
       var pre = el('div', 'ev-text', task.output);
       pre.style.marginTop = '6px'; pre.style.maxHeight = '240px'; pre.style.overflow = 'auto';
@@ -297,7 +498,20 @@
       var t = JSON.parse(e.data).task;
       $('copy').disabled = !t.output;
       showFinal(t);
-      refreshStats(); refreshTasks();
+      // agent 改了哪些文件 -> 在文件树上打标，并允许「同步回客户端」
+      (t.changed_files || []).forEach(function(p){
+        agentChanged[p] = true;
+        delete pendingUpload[p];
+        api('/v1/sessions/' + encodeURIComponent(sessionId) + '/files/' + p).then(function(txt){
+          localText[p] = (typeof txt === 'string') ? txt : (txt && txt.raw) || '';
+        }).catch(function(){});
+      });
+      if ((t.changed_files || []).length){
+        $('hint').textContent = 'agent 修改了 ' + t.changed_files.length + ' 个文件：' +
+          t.changed_files.join('、') + '。点「↩ 同步回客户端」拿到本地。';
+      }
+      refreshFiles(); refreshStats(); refreshTasks();
+      if (selected) selectFile(selected);
     });
     es.addEventListener('end', function(){ if (es){ es.close(); es = null; } });
     es.onerror = function(){
@@ -323,13 +537,24 @@
     var body = {
       agent: $('agent').value,
       prompt: prompt,
-      timeout_seconds: parseInt($('timeout').value, 10) || 120
+      timeout_seconds: parseInt($('timeout').value, 10) || 120,
+      session_id: sessionId
     };
+    // 只把「客户端手上有内容」的文件随任务发过去，避免用空内容覆盖 agent 的编辑
+    var toSend = Object.keys(pendingUpload).filter(function(p){
+      return localText[p] !== undefined && localText[p] !== '';
+    });
+    if (toSend.length){
+      body.files = toSend.map(function(p){
+        return { path: p, content: localText[p], encoding: 'utf8' };
+      });
+    }
     $('submit').disabled = true;
     $('hint').textContent = '提交中…';
     api('/v1/tasks', { method: 'POST', body: JSON.stringify(body) }).then(function(task){
       $('hint').textContent = '已提交 ' + task.id + '，正在流式接收执行过程。';
       $('submit').disabled = false;
+      pendingUpload = {}; // 内容已经送进去了，别再重复发（否则会覆盖 agent 的编辑）
       refreshTasks(); refreshStats();
       open(task.id);
     }).catch(function(err){
@@ -340,6 +565,20 @@
 
   /* ---------- 绑定 ---------- */
   $('submit').onclick = submit;
+  $('addFiles').onclick = function(){ $('filePicker').click(); };
+  $('filePicker').onchange = function(e){ uploadFiles(e.target.files); e.target.value = ''; };
+  $('syncBack').onclick = syncBack;
+  $('pvClose').onclick = function(){ $('filePreview').hidden = true; selected = null; renderFiles(); };
+  $('newSession').onclick = function(){
+    if (!confirm('新建工作区？当前 session 的文件不会被删除，只是换一个干净目录。')) return;
+    Object.keys(agentChanged).forEach(function(k){ delete agentChanged[k]; });
+    Object.keys(localMode).forEach(function(k){ delete localMode[k]; });
+    Object.keys(localText).forEach(function(k){ delete localText[k]; });
+    selected = null; $('filePreview').hidden = true;
+    setSession('sess_' + Math.random().toString(36).slice(2, 10));
+    refreshFiles();
+    $('hint').textContent = '已切换到新的工作区。';
+  };
   $('prompt').addEventListener('keydown', function(e){
     if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') submit();
   });
@@ -367,7 +606,7 @@
   };
 
   /* ---------- 启动 ---------- */
-  refreshHealth().then(function(){ refreshStats(); refreshTasks(); });
+  refreshHealth().then(function(){ refreshStats(); refreshTasks(); refreshFiles(); });
   setInterval(function(){ if (token) { refreshStats(); refreshTasks(); } }, 5000);
   // 首次访问且没有 token：直接聚焦输入框
   if (!token) setTimeout(function(){ $('token').focus(); }, 100);

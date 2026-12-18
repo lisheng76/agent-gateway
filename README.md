@@ -204,6 +204,88 @@ curl -s -X POST localhost:8080/v1/tasks/sync -H 'Authorization: Bearer devtoken'
 （`Name()` / `Run()` 两个方法）然后在 `adapter.Build` 里 `reg.Register(...)` 即可；
 多轮续接再额外实现 `Continuable`（`Continue(ctx, req)`）。用 `adapter.Emit(ctx, ev)` 推事件。
 
+### 4.2 客户端工作区 ⇄ 智能体：文件双向通道
+
+「客户端选中文件 → 交给 agent 编辑 → 拿回结果」是完整的一条回路，两端都走 HTTP：
+
+```
+客户端文件树 ──POST /v1/sessions/{sid}/files──▶ 会话工作目录 ──▶ agent 读写
+      ▲                                                              │
+      └──── GET /v1/sessions/{sid}/files/{path} ◀── changed_files ◀───┘
+```
+
+### 上传（客户端 → 网关）
+
+```bash
+# JSON + base64（或 encoding:"utf8"）
+curl -X POST localhost:8080/v1/sessions/sess_abc/files \
+  -H 'Authorization: Bearer devtoken' -H 'Content-Type: application/json' \
+  -d '{"files":[{"path":"README.md","content":"# 项目\n第一版\n","encoding":"utf8"}]}'
+
+# 原始流（适合二进制/大文件），路径放 query
+curl -X POST 'localhost:8080/v1/sessions/sess_abc/files?path=img/logo.png' \
+  -H 'Authorization: Bearer devtoken' -H 'Content-Type: application/octet-stream' \
+  --data-binary @logo.png
+```
+
+写入是**原子**的（临时文件 + rename），先校验全部路径再落盘，所以不会出现「写了半个目录」。
+
+### 提交任务时顺便带上文件
+
+```bash
+curl -X POST localhost:8080/v1/tasks \
+  -H 'Authorization: Bearer devtoken' -H 'Content-Type: application/json' \
+  -d '{"agent":"editor","prompt":"编辑 README.md，加一段说明","session_id":"sess_abc",
+       "files":[{"path":"README.md","content":"# 项目\n","encoding":"utf8"}]}'
+```
+
+`session_id` 是必需的；返回的 task 里 `input_files` 会回显每个文件的写入状态（created/updated/unchanged）。
+
+### 取回（网关 → 客户端）
+
+```bash
+curl -H 'Authorization: Bearer devtoken' localhost:8080/v1/sessions/sess_abc/files/README.md
+curl -H 'Authorization: Bearer devtoken' 'localhost:8080/v1/sessions/sess_abc/files/README.md?download=1' -O
+
+# 任务维度：一次拿到文件列表 + agent 改了哪些 + 净结果
+curl -H 'Authorization: Bearer devtoken' localhost:8080/v1/tasks/<task_id>/files
+```
+
+任务对象里新增三个字段：
+
+| 字段 | 含义 |
+|---|---|
+| `response` | **给调用方回话的净结果**：优先取 stream-json 的 `result` 事件，否则回退整段 stdout |
+| `changed_files` | 本次任务期间被 agent 改动过的文件（相对会话目录） |
+| `input_files` | 随任务送进来的文件及写入状态 |
+
+### 接口一览
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/v1/sessions/{sid}/files` | 列会话目录（跳过隐藏文件与符号链接） |
+| POST | `/v1/sessions/{sid}/files` | 上传/覆盖，JSON 或原始流 |
+| GET | `/v1/sessions/{sid}/files/{path...}` | 下载单个文件（`?download=1` 走附件） |
+| GET | `/v1/tasks/{id}/files` | 该任务所在会话的文件 + changed_files + response |
+| GET | `/v1/tasks/{id}/files/{path...}` | 按任务下载 |
+
+### 安全边界
+
+| 风险 | 处理 |
+|---|---|
+| 路径穿越 | 拒绝绝对路径、`..` 段、盘符、NUL；解析后再次前缀校验。实测 `../../go.mod`、`/etc/passwd`、`..%2F..%2F` 全部被拒 |
+| `session_id` 注入 | 只允许 `[A-Za-z0-9_-]{1,64}`，**先校验再 MkdirAll**（之前顺序反了，`../` 能在 workspace 外建目录，已修） |
+| 符号链接逃逸 | 列目录不跟随 symlink，读文件用 `Lstat` 拒绝软链和目录 |
+| 超大文件 | 单文件 5MB 上限（`MaxFileBytes`），超限返回 413 |
+| 部分写入 | 先校验全部路径后落盘，非法路径导致整批拒绝 |
+
+### Web 控制台
+
+左栏就是「客户端工作区」：`＋ 添加文件` 选本地文件送进会话目录，文件树会标出 `新加入` / `agent 已改`；
+点文件看预览；agent 改完后按 `↩ 同步回客户端` 把文件下载回本地。
+
+![工作区](docs/ui-workspace.png)
+
 ## 5. 沙箱与安全（重点）
 
 这是「CLI 即服务」能不能上生产的分水岭。当前实现做了这些：
@@ -228,6 +310,7 @@ curl -s -X POST localhost:8080/v1/tasks/sync -H 'Authorization: Bearer devtoken'
 | 慢客户端 / SSE 断线 | 事件扇出为非阻塞发送（缓冲满则丢弃增量），不会拖慢 agent；重连时 `Subscribe` 先回放历史 |
 | 并发取消 / 终态竞争 | 所有对订阅 channel 的 send 与 close 都在 `taskState.mu` 内，close 用 `closed map` 保证只关一次（曾出现 `close of closed channel` panic，已由 `TestConcurrentSubscribeClose` 回归覆盖） |
 | 多轮会话被并发打断 | 同一 `session_id` 建议串行提交；网关不保证同 session 的并发顺序 |
+| 文件回传漏报 | `changed_files` 用 mtime 对比并留 1s 余量；文件系统精度低时宁可多报不漏报 |
 | 排队超时 | 排队期间与执行期间共用同一个 `context.WithTimeout`，排队超时也判 `timeout` |
 | 停止服务 | `SIGINT/SIGTERM` → `http.Server.Shutdown`（不设 `WriteTimeout`，否则 SSE 会被切断） |
 
@@ -243,6 +326,8 @@ internal/adapter/codex.go      ExecAdapter（进程组/PTY/字节流/NDJSON 解�
 internal/adapter/continue.go   Continuable：多轮会话续接
 internal/core/task.go          Task、Status、Store（落盘 + Recover）
 internal/core/manager.go       并发配额、超时、取消、事件扇出、指标
+internal/core/files.go         会话文件通道：路径校验、原子写、变更检测
+internal/api/files.go          文件上传/下载/任务文件接口
 internal/api/server.go         HTTP + SSE 路由与鉴权
 internal/api/static.go         go:embed 内置控制台
 internal/api/static/index.html 控制台页面（单文件，无外部依赖）

@@ -17,10 +17,18 @@ type Continuable interface {
 	Continue(ctx context.Context, req *RunRequest) (*RunResult, error)
 }
 
-// SupportsContinue 返回该适配器是否支持多轮续接。
+// SupportsContinue 返回该适配器是否真的支持多轮续接。
+//
+// 注意：ExecAdapter 永远实现 Continuable 接口（Go 的接口是静态的），
+// 但只有配了 continue_args 才能真的续接。以前这里只看类型断言，
+// 导致「同一 session 第二次提交」时没有 continue_args 的 agent 直接报错。
 func SupportsContinue(a Adapter) bool {
-	_, ok := a.(Continuable)
-	return ok
+	c, ok := a.(Continuable)
+	if !ok {
+		return false
+	}
+	cc, ok := c.(interface{ CanContinue() bool })
+	return ok && cc.CanContinue()
 }
 
 // continueArgs 渲染 continue_args 模板：{{session_id}} / {{prompt}} / {{task_id}}。
@@ -48,3 +56,6 @@ func (a *ExecAdapter) Continue(ctx context.Context, req *RunRequest) (*RunResult
 	}
 	return a.runPlain(ctx, req, args)
 }
+
+// CanContinue 只有配置了 continue_args 才为 true。
+func (a *ExecAdapter) CanContinue() bool { return len(a.spec.ContinueArgs) > 0 }

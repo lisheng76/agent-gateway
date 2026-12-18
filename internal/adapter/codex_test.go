@@ -269,3 +269,16 @@ func TestLoadAgentsRejectsBadPromptVia(t *testing.T) {
 }
 
 var _ = exec.LookPath
+
+// 回归：没有 continue_args 的适配器不应被判定为「可续接」，
+// 否则同一 session 第二次提交会报 "has no continue_args configured"。
+func TestSupportsContinueRequiresContinueArgs(t *testing.T) {
+	plain := NewExecAdapter(config.AgentSpec{Name: "p", Command: "cat", PromptVia: "stdin"})
+	if SupportsContinue(plain) {
+		t.Fatal("没配 continue_args 不应支持续接")
+	}
+	cont := NewExecAdapter(config.AgentSpec{Name: "c", Command: "cat", ContinueArgs: []string{"--resume", "{{session_id}}"}})
+	if !SupportsContinue(cont) {
+		t.Fatal("配了 continue_args 应支持续接")
+	}
+}

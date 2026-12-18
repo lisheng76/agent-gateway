@@ -40,6 +40,17 @@ type Task struct {
 	Error      string     `json:"error,omitempty"`
 	Output     string     `json:"output,omitempty"`
 	EventCount int        `json:"event_count"`
+
+	// Response 是「给调用方回话」的净结果：优先取 stream-json 的 result 事件，
+	// 否则回退到整段 stdout。客户端展示对话时读这个字段。
+	Response string `json:"response,omitempty"`
+
+	// ChangedFiles 是本次任务期间被 agent 改动过的文件（相对会话目录），
+	// 客户端据此把编辑结果同步回自己的文件树。
+	ChangedFiles []string `json:"changed_files,omitempty"`
+
+	// InputFiles 是提交任务时随请求一起送进会话目录的文件。
+	InputFiles []WriteResult `json:"input_files,omitempty"`
 }
 
 // Store 持久化任务快照 + 事件日志（file-backed，可替换为 Redis/Postgres）。

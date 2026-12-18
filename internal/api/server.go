@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -81,6 +82,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /v1/tasks/{id}/events", s.handleEvents)
 	s.mux.HandleFunc("GET /v1/tasks/{id}/stream", s.handleStream)
 	s.mux.HandleFunc("POST /v1/tasks/{id}/cancel", s.handleCancel)
+	s.routesFiles()
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
@@ -96,10 +98,33 @@ func (s *Server) handleStats(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) handleSubmit(w http.ResponseWriter, r *http.Request) {
-	var req core.SubmitRequest
+	var req submitWithFiles
 	if err := decodeBody(r, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	var written []core.WriteResult
+	var err error
+	if len(req.Files) > 0 {
+		// 带文件提交：先把客户端选中的文件落到会话目录，agent 就能直接读到
+		if req.SessionID == "" {
+			writeErr(w, http.StatusBadRequest, "session_id is required when files are sent")
+			return
+		}
+		inputs := make([]core.FileInput, 0, len(req.Files))
+		for _, f := range req.Files {
+			b, err := decodeOne(f)
+			if err != nil {
+				writeErr(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			inputs = append(inputs, core.FileInput{Path: f.Path, Content: b})
+		}
+		written, err = s.mgr.WriteFiles(req.SessionID, inputs)
+		if err != nil {
+			writeErr(w, statusFor(err), err.Error())
+			return
+		}
 	}
 	if strings.TrimSpace(req.Prompt) == "" {
 		writeErr(w, http.StatusBadRequest, "prompt is required")
@@ -109,10 +134,14 @@ func (s *Server) handleSubmit(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusRequestEntityTooLarge, "prompt too large")
 		return
 	}
-	task, err := s.mgr.Submit(req)
+	task, err := s.mgr.Submit(req.SubmitRequest)
 	if err != nil {
 		writeErr(w, statusFor(err), err.Error())
 		return
+	}
+	if len(written) > 0 {
+		// 回显：这次带进来的文件都写成了什么状态
+		task.InputFiles = written
 	}
 	w.Header().Set("Location", "/v1/tasks/"+task.ID)
 	writeJSON(w, http.StatusAccepted, task)
@@ -263,6 +292,12 @@ func decodeBody(r *http.Request, v any) error {
 
 func statusFor(err error) int {
 	switch {
+	case errors.Is(err, core.ErrBadPath), errors.Is(err, core.ErrInvalidSession):
+		return http.StatusBadRequest
+	case errors.Is(err, core.ErrFileTooBig):
+		return http.StatusRequestEntityTooLarge
+	case errors.Is(err, os.ErrNotExist):
+		return http.StatusNotFound
 	case errors.Is(err, core.ErrUnknownAgent):
 		return http.StatusBadRequest
 	case errors.Is(err, core.ErrTaskNotFound):
